@@ -20,13 +20,13 @@ Apply `migrations/0001_auth.sql` and `migrations/0002_print_jobs.sql` to the Pri
 
 `cloudflare.config.ts` selects names ending in `-test` when the CLI is run in test mode. The test URL defaults to `https://elevate-print-server-test.elevatesocial.workers.dev`; confirm the actual Workers subdomain in the intended Cloudflare account before registering callbacks. Production uses separate names and intentionally requires an explicit agency discovery URL.
 
-1. Install the Cloudflare `cf` CLI and dependencies, authenticate to the intended Cloudflare account, and review `cloudflare.config.ts` before creating resources.
-2. Create/deploy in test mode from this folder. Confirm the Worker, D1 database, and R2 bucket names have the `-test` suffix.
-3. Apply the two migrations to the test Print Server database. Do not point test setup at production resources.
-4. Add Worker secrets/bindings: `BETTER_AUTH_SECRET`, `AGENCY_OIDC_CLIENT_SECRET`, `PRINT_AGENT_TOKEN`, and `PRINT_AGENCY_API_TOKEN`. Configure `AGENCY_OIDC_CLIENT_ID`, `AGENCY_OIDC_DISCOVERY_URL`, and `APP_BASE_URL` to the test values. Generate independent random values for each bearer/auth secret.
-5. Register an agency OIDC client whose exact redirect URI is `https://<test-print-host>/api/auth/callback/agency`. Save its client ID/secret only in the test Print Server Worker. Use scopes `openid profile email elevate.print`.
-6. Configure the agency app's test proxy with `PRINT_SERVER_API_URL` and `PRINT_SERVER_API_TOKEN`, where the token matches this Worker’s `PRINT_AGENCY_API_TOKEN`.
-7. Install the Windows print agent with the test Worker URL and the independent `PRINT_AGENT_TOKEN`. Confirm `/healthz`, sign-in, the NUC idle heartbeat, upload, print completion/failure, and agency dashboard display.
+The test Worker is deployed at `https://elevate-print-server-test.elevatesocial.workers.dev`. Its `/healthz` endpoint is verified. Its dedicated `elevate-print-test-db` D1 database and `elevate-print-test-files` R2 bucket are created, and both migrations are applied. OIDC client registration and the agency dashboard proxy are still pending, so sign-in and real print jobs are not ready yet.
+
+1. Deploy the agency OIDC issuer and apply its schema through the agency app's own test release process.
+2. Register an agency OIDC client with the exact redirect URI `https://elevate-print-server-test.elevatesocial.workers.dev/api/auth/callback/agency`. Set the test Worker bindings `AGENCY_OIDC_CLIENT_ID` and `AGENCY_OIDC_CLIENT_SECRET` to this client and its secret. Use scopes `openid profile email elevate.print`.
+3. Configure the agency test proxy with `PRINT_SERVER_API_URL` and a separate `PRINT_SERVER_API_TOKEN` matching this Worker's `PRINT_AGENCY_API_TOKEN`.
+4. Install the Windows print agent with the test Worker URL and this Worker's separate `PRINT_AGENT_TOKEN`. Confirm sign-in, idle heartbeat, upload, print completion/failure, and agency dashboard display.
+5. Apply the same resource separation and use fresh credentials for production only after test sign-off.
 
 Never put secrets in source control or in `NEXT_PUBLIC_*` variables. The only public URL is the print desk link. The agency API token and NUC token must differ.
 

@@ -19,13 +19,13 @@ The apps do not share a Worker, database, print files, or release pipeline. OIDC
 
 ## Current implementation status
 
-The standalone print app and Windows agent are implemented. The NUC agent sends its heartbeat even while idle. The print app's typecheck and production build succeeded locally. The separate agency OIDC issuer and dashboard integration are being prepared in the agency project and have their own release process. No print-server test Worker has been uploaded yet.
+The standalone print app and Windows agent are implemented. The NUC agent sends its heartbeat even while idle. The print app's typecheck and production build succeeded locally. The private source repository is [jpatrickhudson/elevate-print-server](https://github.com/jpatrickhudson/elevate-print-server). The test Worker is deployed and its `/healthz` endpoint responds successfully; its D1/R2 resources and migrations are separate from agency resources. Sign-in and dashboard integration are not ready until the agency OIDC issuer and test client are connected.
 
 ## Next setup steps
 
-1. Follow the isolated Cloudflare setup in [`print-server-app/README.md`](print-server-app/README.md).
-2. Deploy the agency OIDC issuer and read-only dashboard connection through the agency app's own repository and release process.
-3. Deploy the Print Server test Worker with dedicated test D1 and R2 resources, then register its OIDC client and set its secrets.
+1. Deploy the agency OIDC issuer and read-only dashboard connection through the agency app's own repository and release process.
+2. Register the Print Server test OAuth client and replace the pending test client settings in the Print Server Worker.
+3. Configure the agency test dashboard proxy with the Print Server API token.
 4. Install the Windows service on the NUC against the test Worker and run an end-to-end print. Verify the agency dashboard shows the print record.
 5. Set up production resources separately after test sign-off.
 
