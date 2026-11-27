@@ -1,0 +1,40 @@
+using System.Text.Json;
+
+namespace Elevate.PrintAgent;
+
+public sealed record AgentConfiguration(
+    string ApiUrl,
+    string AgentToken,
+    string PrinterQueueName,
+    string SumatraPath,
+    string LibreOfficePath)
+{
+    public static AgentConfiguration Load()
+    {
+        var path = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "ElevatePrintAgent",
+            "agent.json");
+
+        if (!File.Exists(path))
+            throw new InvalidOperationException($"Agent configuration was not found at {path}. Run install-service.ps1 as Administrator.");
+
+        var configuration = JsonSerializer.Deserialize<AgentConfiguration>(File.ReadAllText(path))
+            ?? throw new InvalidOperationException("Agent configuration is empty or invalid.");
+
+        if (!Uri.TryCreate(configuration.ApiUrl, UriKind.Absolute, out var apiUri) || apiUri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("ApiUrl must be an HTTPS URL.");
+
+        Require(configuration.AgentToken, nameof(AgentToken));
+        Require(configuration.PrinterQueueName, nameof(PrinterQueueName));
+        Require(configuration.SumatraPath, nameof(SumatraPath));
+        Require(configuration.LibreOfficePath, nameof(LibreOfficePath));
+        return configuration with { ApiUrl = configuration.ApiUrl.TrimEnd('/') };
+    }
+
+    private static void Require(string? value, string name)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw new InvalidOperationException($"Agent configuration field {name} is required.");
+    }
+}

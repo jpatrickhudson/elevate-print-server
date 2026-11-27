@@ -1,0 +1,24 @@
+{
+  "name": "elevate-print-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy:test": "cf deploy --mode test",
+    "typecheck": "cf workers types && tsc --noEmit"
+  },
+  "dependencies": {
+    "better-auth": "^1.7.16",
+    "drizzle-orm": "^0.45.1",
+    "hono": "^4.11.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.0",
+    "@types/node": "^26.6.11",
+    "cf": "^1.0.0-rc.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12"
+  }
+}
