@@ -1,0 +1,44 @@
+name: Build desktop print clients
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.x
+      - name: Build workstation client
+        shell: pwsh
+        run: ./windows-client/build-win-client.ps1
+      - name: Build NUC agent
+        run: dotnet publish ./windows-agent/Elevate.PrintAgent.csproj -c Release -r win-x64 --self-contained true -o ./windows-agent/publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elevate-print-windows
+          path: |
+            windows-client/publish/
+            windows-agent/publish/
+            windows-client/install-client.ps1
+            windows-agent/install-service.ps1
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build universal Mac app
+        run: bash ./mac-client/build-mac-client.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elevate-print-macos
+          path: mac-client/dist/Elevate-Print-Server-macOS.zip
+          if-no-files-found: error

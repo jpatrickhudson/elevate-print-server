@@ -3,7 +3,8 @@ param(
   [Parameter(Mandatory = $true)][string]$ApiUrl,
   [Parameter(Mandatory = $true)][string]$PrinterQueueName,
   [Parameter(Mandatory = $true)][string]$SumatraPath,
-  [Parameter(Mandatory = $true)][string]$LibreOfficePath
+  [Parameter(Mandatory = $true)][string]$LibreOfficePath,
+  [Parameter(Mandatory = $true)][string]$GhostscriptPath
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,6 +30,7 @@ try {
     PrinterQueueName = $PrinterQueueName
     SumatraPath = $SumatraPath
     LibreOfficePath = $LibreOfficePath
+    GhostscriptPath = $GhostscriptPath
   } | ConvertTo-Json
   $configurationPath = Join-Path $dataDirectory "agent.json"
   Set-Content -Path $configurationPath -Value $configuration -Encoding UTF8

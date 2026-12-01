@@ -7,14 +7,20 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfig
     private readonly string _printerName = configuration.PrinterQueueName;
     private readonly string _sumatraPath = configuration.SumatraPath;
     private readonly string _libreOfficePath = configuration.LibreOfficePath;
+    private readonly string _ghostscriptPath = configuration.GhostscriptPath;
 
     public async Task<int?> PrintAsync(string source, PrintJob job, CancellationToken cancellationToken)
     {
         var extension = Path.GetExtension(source).ToLowerInvariant();
-        if (extension is not (".pdf" or ".docx" or ".xlsx" or ".pptx" or ".jpg" or ".jpeg" or ".png"))
+        if (extension is not (".pdf" or ".ps" or ".docx" or ".xlsx" or ".pptx" or ".jpg" or ".jpeg" or ".png"))
             throw new InvalidOperationException("The submitted file type is not supported.");
 
-        var pdf = extension == ".pdf" ? source : await ConvertToPdfAsync(source, cancellationToken);
+        var pdf = extension switch
+        {
+            ".pdf" => source,
+            ".ps" => await ConvertPostScriptToPdfAsync(source, cancellationToken),
+            _ => await ConvertToPdfAsync(source, cancellationToken),
+        };
         var settings = BuildSettings(job.Options);
         logger.LogInformation("Submitting {Filename} to {Printer} with settings {Settings}", job.OriginalFilename, _printerName, settings);
         await RunAsync(_sumatraPath,
@@ -26,6 +32,18 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfig
             try { File.Delete(pdf); } catch { /* best-effort cleanup */ }
         }
         return null;
+    }
+
+    private async Task<string> ConvertPostScriptToPdfAsync(string source, CancellationToken cancellationToken)
+    {
+        var output = Path.ChangeExtension(source, ".pdf");
+        try { File.Delete(output); } catch { }
+        await RunAsync(_ghostscriptPath,
+            ["-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pdfwrite", $"-sOutputFile={output}", source],
+            cancellationToken);
+        if (!File.Exists(output))
+            throw new InvalidOperationException("PostScript conversion did not produce a PDF. Check the Ghostscript installation.");
+        return output;
     }
 
     private async Task<string> ConvertToPdfAsync(string source, CancellationToken cancellationToken)

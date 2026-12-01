@@ -1,32 +1,27 @@
 # Elevate Print Server
 
-An independent print queue for the office HP Color LaserJet Enterprise 5700. Team members use a small web app from Windows or macOS, sign in with their existing Elevate account, and submit documents over HTTPS. A Windows service on the always-on NUC polls the queue, prints locally, and reports job outcomes. Elevate reads recent job records from a read-only API for its dashboard.
+Custom, separately maintained printing software for the office HP Color LaserJet Enterprise 5700. The intended workflow is to install a client on each Windows PC and Mac, sign in once, and select the printer from any app's normal system print dialog. A Windows 11 Pro NUC receives and prints the jobs. The Cloudflare Worker stores queued job files and print history; it is API-only and is not the agency app.
 
-## Separate applications
+## Components
 
-| Part | Runs where | Owns |
-| --- | --- | --- |
-| Print Server web app | Its own Cloudflare Worker | Login session, print queue, temporary print files, print history, API |
-| Windows print agent | Windows 11 Pro NUC | Outbound queue polling, printer communication, local document conversion |
-| Elevate agency app | Its existing separate deployment | Existing user identities, OIDC sign-in, dashboard display |
+- [`print-server-app/`](print-server-app/) — standalone Cloudflare API, authentication, job queue, and print-history API.
+- [`windows-agent/`](windows-agent/) — Windows background service on the NUC; converts and prints jobs through the installed HP Windows queue.
+- [`windows-client/`](windows-client/) — Windows tray app with a loopback IPP listener and system printer queue.
+- [`mac-client/`](mac-client/) — Mac sign-in app, loopback IPP gateway, CUPS queue, and printer installer.
+- `elevate-integration/` — separate agency app connector; optional and not used for Print Server login.
 
-The apps do not share a Worker, database, print files, or release pipeline. OIDC provides shared sign-in. Separate bearer tokens protect the NUC queue and the agency read-only API.
+## Current status
 
-## Source layout
+The API, Mac client, Windows client, NUC agent, and agency dashboard connector are implemented as separate components. The Mac app builds on this development Mac. Windows binaries must be built on Windows, and the queues still need a real print test against the office NUC and printer before staff rollout. Staff choose the installed printer from the normal system print dialog. There is no web print portal and no Ubuntu distribution.
 
-- [`print-server-app/`](print-server-app/) — standalone Cloudflare app with its own D1/R2 bindings and migrations.
-- [`windows-agent/`](windows-agent/) — Windows service source and NUC installation guide.
+The clients install a loopback-only IPP queue so the printer appears in each operating system's print dialog. Each client signs in with a local Print Server username and password. The NUC polls the cloud queue over outbound HTTPS and submits jobs to its installed HP queue.
 
-## Current implementation status
+The Print Server and agency app remain separately deployed and separately maintained. The agency dashboard can read recent job records through a server-side API token; staff login remains local to the Print Server. The NUC reports that Windows accepted a job into the HP queue, which does not confirm that paper physically exited the printer.
 
-The standalone print app and Windows agent are implemented. The NUC agent sends its heartbeat even while idle. The print app's typecheck and production build succeeded locally. The private source repository is [jpatrickhudson/elevate-print-server](https://github.com/jpatrickhudson/elevate-print-server). The test Worker is deployed and its `/healthz` endpoint responds successfully; its D1/R2 resources and migrations are separate from agency resources. Sign-in and dashboard integration are not ready until the agency OIDC issuer and test client are connected.
+## Test deployment setup
 
-## Next setup steps
+The test API is deployed at `https://elevate-print-server-test.elevatesocial.workers.dev`. Its D1 schema is migrated and its R2 bucket is bound. Use the setup code provided privately with this deployment only for creating the first staff accounts. The NUC agent token is separate and is entered during agent installation. Do not put any of these values in source control.
 
-1. Deploy the agency OIDC issuer and read-only dashboard connection through the agency app's own repository and release process.
-2. Register the Print Server test OAuth client and replace the pending test client settings in the Print Server Worker.
-3. Configure the agency test dashboard proxy with the Print Server API token.
-4. Install the Windows service on the NUC against the test Worker and run an end-to-end print. Verify the agency dashboard shows the print record.
-5. Set up production resources separately after test sign-off.
+Desktop packages are built by **Build desktop print clients** in GitHub Actions. Run the workflow, then download `elevate-print-windows` for the Windows app and NUC service, and `elevate-print-macos` for Macs. The Windows client and service need a Windows build runner; the Mac app can also be built locally using the instructions in [`mac-client/README.md`](mac-client/README.md).
 
-The service records when the Windows spooler accepts a job. That status cannot guarantee that paper physically exited the printer.
+The NUC must have the HP printer installed as a Windows printer queue, plus SumatraPDF and Ghostscript. LibreOffice is needed only when the service is configured to accept Office document files. Follow [`windows-agent/README.md`](windows-agent/README.md) to install the service. Install [`windows-client/`](windows-client/) on each Windows workstation, then sign in and add the queue. The dashboard connector is source-only in [`elevate-integration/`](elevate-integration/); configuring the separate agency app requires its own release and the Print Server API token.

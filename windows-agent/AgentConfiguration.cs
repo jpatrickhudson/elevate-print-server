@@ -7,7 +7,8 @@ public sealed record AgentConfiguration(
     string AgentToken,
     string PrinterQueueName,
     string SumatraPath,
-    string LibreOfficePath)
+    string LibreOfficePath,
+    string GhostscriptPath)
 {
     public static AgentConfiguration Load()
     {
@@ -29,6 +30,7 @@ public sealed record AgentConfiguration(
         Require(configuration.PrinterQueueName, nameof(PrinterQueueName));
         Require(configuration.SumatraPath, nameof(SumatraPath));
         Require(configuration.LibreOfficePath, nameof(LibreOfficePath));
+        Require(configuration.GhostscriptPath, nameof(GhostscriptPath));
         return configuration with { ApiUrl = configuration.ApiUrl.TrimEnd('/') };
     }
 
