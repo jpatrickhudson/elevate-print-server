@@ -24,4 +24,6 @@ The test API is deployed at `https://elevate-print-server-test.elevatesocial.wor
 
 Desktop packages are built by **Build desktop print clients** in GitHub Actions. Run the workflow, then download `elevate-print-windows` for the Windows app and NUC service, and `elevate-print-macos` for Macs. The Windows client and service need a Windows build runner; the Mac app can also be built locally using the instructions in [`mac-client/README.md`](mac-client/README.md).
 
+See [`TEST-DEPLOYMENT.md`](TEST-DEPLOYMENT.md) for the NUC and workstation installation steps.
+
 The NUC must have the HP printer installed as a Windows printer queue, plus SumatraPDF and Ghostscript. LibreOffice is needed only when the service is configured to accept Office document files. Follow [`windows-agent/README.md`](windows-agent/README.md) to install the service. Install [`windows-client/`](windows-client/) on each Windows workstation, then sign in and add the queue. The dashboard connector is source-only in [`elevate-integration/`](elevate-integration/); configuring the separate agency app requires its own release and the Print Server API token.
