@@ -1,40 +1,31 @@
 # Elevate Print Server app
 
-This folder is the independently deployed web/API application. It must be deployed using its own Cloudflare Worker config; do not copy its routes or bindings into the agency app.
+This folder is the independently deployed Cloudflare API. It must be deployed using its own Worker config; do not copy its routes or bindings into the agency app. The Worker is not the staff print interface.
 
 ## What it does
 
-- Uses the agency app as an OpenID Connect identity provider. Print Server retains a separate session and account mapping.
-- Stores queued document objects in this app's R2 bucket and job metadata in this app's D1 database.
-- Gives users their own print history and lets the agency app read recent team history via a read-only, bearer-protected endpoint.
-- Accepts queue polling and status updates from the NUC using a different bearer secret.
-- Accepts PDF, DOCX, XLSX, PPTX, JPG, and PNG files up to 50 MB. Print history is removed after 90 days; failed documents are retained for up to 24 hours.
+- Provides a health endpoint and an authenticated print-event receiver; it has no browser sign-in or print portal.
+- Stores received print-history metadata in its dedicated D1 database.
+- The native client login, document queue endpoints, and NUC file-polling endpoints still need implementation. The agency dashboard read endpoint is also deferred.
+- Print history is intended to be removed after 90 days.
 
 ## Local development
 
-Install dependencies from this folder, then use the project's `dev` script. Local development requires local values for `APP_BASE_URL`, `BETTER_AUTH_SECRET`, `AGENCY_OIDC_DISCOVERY_URL`, `AGENCY_OIDC_CLIENT_ID`, `AGENCY_OIDC_CLIENT_SECRET`, `PRINT_AGENT_TOKEN`, and `PRINT_AGENCY_API_TOKEN`, plus local D1 and R2 bindings. OIDC sign-in requires a callback registered with the agency identity provider; use a separate development OAuth client and callback for local use.
+Install dependencies from this folder, then use the project's `dev` script. Local development requires a local D1 binding and `PRINT_AGENT_TOKEN`.
 
-Apply `migrations/0001_auth.sql` and `migrations/0002_print_jobs.sql` to the Print Server D1 database only. Do not reuse the agency app's database.
+For the IPP workflow, apply `migrations/0003_ipp_print_history.sql` to the Print Server D1 database only. The earlier auth and cloud-file queue tables are retained but no longer used by this flow. Do not reuse the agency app's database.
 
 ## Test deployment
 
-`cloudflare.config.ts` selects names ending in `-test` when the CLI is run in test mode. The test URL defaults to `https://elevate-print-server-test.elevatesocial.workers.dev`; confirm the actual Workers subdomain in the intended Cloudflare account before registering callbacks. Production uses separate names and intentionally requires an explicit agency discovery URL.
+`cloudflare.config.ts` selects names ending in `-test` when the CLI is run in test mode. The test URL defaults to `https://elevate-print-server-test.elevatesocial.workers.dev`; production uses separate names.
 
-The test Worker is deployed at `https://elevate-print-server-test.elevatesocial.workers.dev`. Its `/healthz` endpoint is verified. Its dedicated `elevate-print-test-db` D1 database and `elevate-print-test-files` R2 bucket are created, and both migrations are applied. OIDC client registration and the agency dashboard proxy are still pending, so sign-in and real print jobs are not ready yet.
+The test Worker is deployed at `https://elevate-print-server-test.elevatesocial.workers.dev`. Its `/healthz` endpoint is verified, and migration `0003_ipp_print_history.sql` is applied to `elevate-print-test-db`. The test Worker receives print metadata only; staff must use the NUC's system printer queue, not this URL.
 
-1. Deploy the agency OIDC issuer and apply its schema through the agency app's own test release process.
-2. Register an agency OIDC client with the exact redirect URI `https://elevate-print-server-test.elevatesocial.workers.dev/api/auth/callback/agency`. Set the test Worker bindings `AGENCY_OIDC_CLIENT_ID` and `AGENCY_OIDC_CLIENT_SECRET` to this client and its secret. Use scopes `openid profile email elevate.print`.
-3. Configure the agency test proxy with `PRINT_SERVER_API_URL` and a separate `PRINT_SERVER_API_TOKEN` matching this Worker's `PRINT_AGENCY_API_TOKEN`.
-4. Install the Windows print agent with the test Worker URL and this Worker's separate `PRINT_AGENT_TOKEN`. Confirm sign-in, idle heartbeat, upload, print completion/failure, and agency dashboard display.
-5. Apply the same resource separation and use fresh credentials for production only after test sign-off.
+1. Configure the NUC-hosted IPP queue and verify Windows/macOS can submit jobs from native print dialogs.
+2. Install the NUC print-history collector with this Worker's `PRINT_AGENT_TOKEN`; it reports job metadata, not document contents.
+3. Add an authenticated agency dashboard read endpoint separately if needed.
+4. Set up production resources separately after test sign-off.
 
-Never put secrets in source control or in `NEXT_PUBLIC_*` variables. The only public URL is the print desk link. The agency API token and NUC token must differ.
+Never put secrets in source control or in browser-visible variables. The test Worker URL is for service/API use, not staff printing.
 
-## Queue status meanings
-
-- `queued`: stored and awaiting NUC pickup.
-- `printing`: claimed by the NUC; this is not proof that the printer accepted it.
-- `submitted`: Windows accepted the job into its printer queue.
-- `failed`: the agent reported an error. The app keeps the source file for up to 24 hours for troubleshooting.
-
-The service does not report physical page output or printer counter readings.
+The service records completion reported by CUPS. This is an operating-system print status and does not confirm the printer physically output every page.
