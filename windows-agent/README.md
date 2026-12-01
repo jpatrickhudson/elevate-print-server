@@ -1,4 +1,6 @@
-# Elevate Print Agent
+# Legacy Elevate Print Agent
+
+This Windows service belongs to the earlier browser-upload queue design. It is not used by the system-wide IPP/CUPS workflow in `../nuc-ipp/`. Do not install it for the current print setup.
 
 The Windows 11 Pro NUC runs this service and polls Elevate over outbound HTTPS. It does not accept inbound connections and does not share the Windows printer queue with client computers.
 

@@ -1,13 +1,6 @@
 export type Bindings = {
   DB: D1Database;
-  PRINT_FILES: R2Bucket;
-  APP_BASE_URL: string;
-  BETTER_AUTH_SECRET: string;
   PRINT_AGENT_TOKEN: string;
 };
 
-export type Variables = {
-  viewer: { id: string; email: string; name: string };
-};
-
-export type AppEnv = { Bindings: Bindings; Variables: Variables };
+export type AppEnv = { Bindings: Bindings };

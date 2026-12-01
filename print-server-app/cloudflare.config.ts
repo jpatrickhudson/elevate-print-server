@@ -4,9 +4,6 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 export default defineConfig(({ mode }) => {
   const production = mode === "production";
   const suffix = production ? "" : "-test";
-  const workersHost = `https://elevate-print-server${suffix}.elevatesocial.workers.dev`;
-  const appBaseUrl = process.env.PRINT_SERVER_APP_BASE_URL ??
-    (mode === "development" ? "http://localhost:8787" : workersHost);
   return {
     worker: {
       name: `elevate-print-server${suffix}`,
@@ -17,9 +14,6 @@ export default defineConfig(({ mode }) => {
       triggers: [triggers.scheduled({ schedule: "0 * * * *" })],
       env: {
         DB: bindings.d1({ name: `elevate-print${suffix}-db` }),
-        PRINT_FILES: bindings.r2({ name: `elevate-print${suffix}-files` }),
-        APP_BASE_URL: bindings.text(appBaseUrl),
-        BETTER_AUTH_SECRET: bindings.secret(),
         PRINT_AGENT_TOKEN: bindings.secret(),
       },
     },

@@ -14,19 +14,20 @@ The Print Server and agency app remain separately deployed and maintained. IPP w
 
 ## Source layout
 
-- [`print-server-app/`](print-server-app/) — standalone Cloudflare app with its own D1/R2 bindings and migrations.
-- [`windows-agent/`](windows-agent/) — Windows service source and NUC installation guide.
+- [`print-server-app/`](print-server-app/) — standalone Cloudflare API with its own D1 database.
+- [`windows-agent/`](windows-agent/) — legacy browser-queue agent, retained for reference and not used by the new system-print workflow.
+- [`nuc-ipp/`](nuc-ipp/) — CUPS/IPP setup for the NUC, native Windows/macOS queue setup, and print-history collector.
 
 ## Current implementation status
 
-The test Cloudflare Worker and its separate D1 database are deployed. Its `/` endpoint is an API status response, not a staff UI. The system-level IPP queue on the Windows NUC, Windows/macOS printer installation, and print-history event reporting still need implementation and setup. Do not send staff to the test URL to print.
+The test Cloudflare Worker is an API only; its `/` endpoint is not a staff interface. The IPP queue setup, history collector, and metadata receiver are implemented in source, and the D1 history migration is applied. The NUC itself still needs setup, and Windows/macOS client queues still need installation and a real print test. Do not send staff to the test URL to print.
 
 ## Next setup steps
 
 1. Set up an IPP/CUPS queue on the NUC and connect it to the HP over IPP.
 2. Add the queue once on Windows and macOS computers; test printing from normal desktop applications.
-3. Send recent print metadata from the NUC to the test Worker.
-4. Add the agency dashboard connection later, after the print flow works.
+3. Install the NUC print-history collector and confirm recent job events reach the test API.
+4. Add an authenticated recent-history API for the agency dashboard later, after the print flow works.
 5. Set up production resources separately after test sign-off.
 
-The service records when the Windows spooler accepts a job. That status cannot guarantee that paper physically exited the printer.
+The service records jobs reported as completed by the CUPS queue. That status does not verify that paper physically exited the printer.
