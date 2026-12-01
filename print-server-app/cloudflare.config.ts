@@ -21,7 +21,6 @@ export default defineConfig(({ mode }) => {
         APP_BASE_URL: bindings.text(appBaseUrl),
         BETTER_AUTH_SECRET: bindings.secret(),
         PRINT_AGENT_TOKEN: bindings.secret(),
-        PRINT_AGENCY_API_TOKEN: bindings.secret(),
       },
     },
   };

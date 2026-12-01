@@ -4,7 +4,6 @@ export type Bindings = {
   APP_BASE_URL: string;
   BETTER_AUTH_SECRET: string;
   PRINT_AGENT_TOKEN: string;
-  PRINT_AGENCY_API_TOKEN: string;
 };
 
 export type Variables = {

@@ -192,31 +192,6 @@ app.post("/api/print/agent/jobs/:jobId/status", async (context) => {
   return context.json({ ok: true });
 });
 
-app.get("/api/integration/v1/print-jobs", async (context) => {
-  if (!(await hasBearer(context.env.PRINT_AGENCY_API_TOKEN, context.req.header("authorization")))) {
-    return context.json({ error: "Unauthorized." }, 401);
-  }
-  const requestedLimit = Number(context.req.query("limit") ?? 25);
-  const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(Math.floor(requestedLimit), 1), 100) : 25;
-  const since = Number(context.req.query("since") ?? 0);
-  const { results = [] } = await context.env.DB.prepare(
-    `SELECT j.id, j.original_filename AS originalFilename, j.status, j.error_message AS errorMessage,
-            j.created_at AS createdAt, j.completed_at AS completedAt,
-            u.name AS userName, u.email AS userEmail
-       FROM print_jobs j JOIN user u ON u.id=j.user_id
-       WHERE j.created_at >= ?1 ORDER BY j.created_at DESC LIMIT ?2`,
-  ).bind(Number.isFinite(since) && since > 0 ? since : Date.now() - HISTORY_DAYS * 86_400_000, limit).all();
-
-  const agent = await context.env.DB.prepare(
-    `SELECT last_seen_at AS lastSeenAt FROM print_agent_status WHERE id=?1`,
-  ).bind(AGENT_ID).first<{ lastSeenAt: number }>();
-  const lastSeenAt = agent?.lastSeenAt ?? null;
-  return context.json({
-    jobs: results,
-    printer: { online: lastSeenAt !== null && Date.now() - lastSeenAt <= ONLINE_WINDOW_MS, lastSeenAt },
-  });
-});
-
 app.get("/", (context) => context.html(homePage));
 
 export default {

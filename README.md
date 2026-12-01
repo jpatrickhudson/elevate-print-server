@@ -10,7 +10,7 @@ An independent print queue for the office HP Color LaserJet Enterprise 5700. Tea
 | Windows print agent | Windows 11 Pro NUC | Outbound queue polling, printer communication, local document conversion |
 | Elevate agency app | Its existing separate deployment | Optional future dashboard connection; not used for login |
 
-The apps do not share a Worker, database, print files, or release pipeline. Print Server has its own local accounts for now. Separate bearer tokens protect the NUC queue and the optional agency read-only API.
+The apps do not share a Worker, database, print files, API, or release pipeline. Print Server has its own local accounts for now. A bearer token protects communication between the NUC agent and Print Server.
 
 ## Source layout
 
