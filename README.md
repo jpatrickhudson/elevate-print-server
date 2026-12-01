@@ -1,16 +1,16 @@
 # Elevate Print Server
 
-An independent print queue for the office HP Color LaserJet Enterprise 5700. Team members use a small web app from Windows or macOS, create a Print Server email-and-password account, and submit documents over HTTPS. A Windows service on the always-on NUC polls the queue, prints locally, and reports job outcomes. An agency dashboard connection can be added later.
+An independent print service for the office HP Color LaserJet Enterprise 5700. The intended staff workflow is the native Windows or macOS print dialog from any app. The NUC will host an IPP printer queue and send jobs to the HP; Cloudflare will store print history metadata. Staff will not use a browser print portal.
 
 ## Separate applications
 
 | Part | Runs where | Owns |
 | --- | --- | --- |
-| Print Server web app | Its own Cloudflare Worker | Login session, print queue, temporary print files, print history, API |
-| Windows print agent | Windows 11 Pro NUC | Outbound queue polling, printer communication, local document conversion |
+| Print Server API | Its own Cloudflare Worker | Recent print records and dashboard API |
+| NUC print service | Windows 11 Pro NUC with a Linux IPP/CUPS service | Office network printer queue, delivery to HP, print event reporting |
 | Elevate agency app | Its existing separate deployment | Optional future dashboard connection; not used for login |
 
-The apps do not share a Worker, database, print files, API, or release pipeline. Print Server has its own local accounts for now. A bearer token protects communication between the NUC agent and Print Server.
+The Print Server and agency app remain separately deployed and maintained. IPP will carry print jobs over the office LAN; the NUC will use a separate bearer token to report print history to Cloudflare. The printer queue will be limited to the office network so users do not have to sign in for every print job.
 
 ## Source layout
 
@@ -19,13 +19,14 @@ The apps do not share a Worker, database, print files, API, or release pipeline.
 
 ## Current implementation status
 
-The standalone print app and Windows agent are implemented. The NUC agent sends its heartbeat even while idle. The private source repository is [jpatrickhudson/elevate-print-server](https://github.com/jpatrickhudson/elevate-print-server). The test Worker is deployed and its `/healthz` endpoint responds successfully; its D1/R2 resources and migrations are separate from agency resources. Local Print Server sign-in is being enabled; agency login and dashboard integration are deferred.
+The test Cloudflare Worker and its separate D1 database are deployed. Its `/` endpoint is an API status response, not a staff UI. The system-level IPP queue on the Windows NUC, Windows/macOS printer installation, and print-history event reporting still need implementation and setup. Do not send staff to the test URL to print.
 
 ## Next setup steps
 
-1. Create a local Print Server account in the test app.
-2. Install the Windows service on the NUC against the test Worker and run an end-to-end print.
-3. Add an agency dashboard connection later if needed.
-4. Set up production resources separately after test sign-off.
+1. Set up an IPP/CUPS queue on the NUC and connect it to the HP over IPP.
+2. Add the queue once on Windows and macOS computers; test printing from normal desktop applications.
+3. Send recent print metadata from the NUC to the test Worker.
+4. Add the agency dashboard connection later, after the print flow works.
+5. Set up production resources separately after test sign-off.
 
 The service records when the Windows spooler accepts a job. That status cannot guarantee that paper physically exited the printer.

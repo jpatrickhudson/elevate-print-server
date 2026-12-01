@@ -1,18 +1,17 @@
 # Elevate Print Server app
 
-This folder is the independently deployed web/API application. It must be deployed using its own Cloudflare Worker config; do not copy its routes or bindings into the agency app.
+This folder is the independently deployed Cloudflare API. It must be deployed using its own Worker config; do not copy its routes or bindings into the agency app. The Worker is not the staff print interface.
 
 ## What it does
 
-- Uses local Print Server email-and-password accounts. It does not depend on the agency app for login.
-- Stores queued document objects in this app's R2 bucket and job metadata in this app's D1 database.
-- Gives users their own print history. There is no agency app connection at this stage.
-- Accepts queue polling and status updates from the NUC using a different bearer secret.
+- The current test deployment has a status endpoint and legacy queue APIs; the target system printer flow is an office IPP queue hosted on the NUC.
+- Recent print metadata will be stored in this app's D1 database and can later be read by the agency dashboard API.
+- The NUC will report to this service using a bearer secret. No agency login or dashboard connection is enabled at this stage.
 - Accepts PDF, DOCX, XLSX, PPTX, JPG, and PNG files up to 50 MB. Print history is removed after 90 days; failed documents are retained for up to 24 hours.
 
 ## Local development
 
-Install dependencies from this folder, then use the project's `dev` script. Local development requires `APP_BASE_URL`, `BETTER_AUTH_SECRET`, and `PRINT_AGENT_TOKEN`, plus local D1 and R2 bindings. Users can create an account with an email address and a password of at least 10 characters. Password recovery is not configured yet.
+Install dependencies from this folder, then use the project's `dev` script. Local development requires `APP_BASE_URL`, `BETTER_AUTH_SECRET`, and `PRINT_AGENT_TOKEN`, plus local D1 and R2 bindings.
 
 Apply `migrations/0001_auth.sql` and `migrations/0002_print_jobs.sql` to the Print Server D1 database only. Do not reuse the agency app's database.
 
@@ -22,8 +21,8 @@ Apply `migrations/0001_auth.sql` and `migrations/0002_print_jobs.sql` to the Pri
 
 The test Worker is deployed at `https://elevate-print-server-test.elevatesocial.workers.dev`. Its `/healthz` endpoint is verified. Its dedicated `elevate-print-test-db` D1 database and `elevate-print-test-files` R2 bucket are created, and both migrations are applied. Local Print Server accounts are used; agency login and dashboard integration are deferred.
 
-1. Open the test Worker and create a local account with an email address and password.
-2. Install the Windows print agent with the test Worker URL and this Worker's separate `PRINT_AGENT_TOKEN`. Confirm sign-in, idle heartbeat, upload, and print completion or failure.
+1. Configure the NUC-hosted IPP queue and verify Windows/macOS can submit jobs from native print dialogs.
+2. Implement and configure NUC-to-Worker print event reporting with this Worker's `PRINT_AGENT_TOKEN`.
 3. Add an agency dashboard connection separately if needed.
 4. Set up production resources separately after test sign-off.
 
