@@ -4,10 +4,10 @@ This folder is the independently deployed Cloudflare API. It must be deployed us
 
 ## What it does
 
-- Provides health and print-event receiver endpoints; it has no browser sign-in or print portal.
-- Stores recent print metadata in the dedicated D1 database. Document contents stay on the office network.
-- Accepts heartbeat and CUPS print-event reports from the NUC using `PRINT_AGENT_TOKEN`.
-- Removes print history after 90 days. The agency dashboard read endpoint is deferred and is not connected yet.
+- Provides a health endpoint and an authenticated print-event receiver; it has no browser sign-in or print portal.
+- Stores received print-history metadata in its dedicated D1 database.
+- The native client login, document queue endpoints, and NUC file-polling endpoints still need implementation. The agency dashboard read endpoint is also deferred.
+- Print history is intended to be removed after 90 days.
 
 ## Local development
 

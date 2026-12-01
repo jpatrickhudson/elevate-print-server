@@ -1,33 +1,34 @@
 # Elevate Print Server
 
-An independent print service for the office HP Color LaserJet Enterprise 5700. The intended staff workflow is the native Windows or macOS print dialog from any app. The NUC will host an IPP printer queue and send jobs to the HP; Cloudflare will store print history metadata. Staff will not use a browser print portal.
+An independent print service for the office HP Color LaserJet Enterprise 5700. The intended staff workflow is a one-time Windows or Mac client installation that adds the printer to the system. After that, people print from any app's normal print dialog. A Windows service on the NUC receives the jobs and prints them locally. Cloudflare stores print history metadata; staff do not use a browser print portal.
 
 ## Separate applications
 
 | Part | Runs where | Owns |
 | --- | --- | --- |
 | Print Server API | Its own Cloudflare Worker | Recent print records and dashboard API |
-| NUC print service | Windows 11 Pro NUC with a Linux IPP/CUPS service | Office network printer queue, delivery to HP, print event reporting |
+| Print client | Installed once on each Windows PC or Mac | Adds the OS printer queue, handles a one-time user sign-in, securely forwards print jobs |
+| NUC print service | Windows 11 Pro NUC | Receives queued jobs, prints through the HP driver, reports print history |
 | Elevate agency app | Its existing separate deployment | Optional future dashboard connection; not used for login |
 
-The Print Server and agency app remain separately deployed and maintained. IPP will carry print jobs over the office LAN; the NUC will use a separate bearer token to report print history to Cloudflare. The printer queue will be limited to the office network so users do not have to sign in for every print job.
+The Print Server and agency app remain separately deployed and maintained. The print client will send jobs to the NUC, which reports print history to the separate Cloudflare API. Users sign in once in the client; printing itself uses the normal system dialog.
 
 ## Source layout
 
 - [`print-server-app/`](print-server-app/) — standalone Cloudflare API with its own D1 database.
-- [`windows-agent/`](windows-agent/) — legacy browser-queue agent, retained for reference and not used by the new system-print workflow.
-- [`nuc-ipp/`](nuc-ipp/) — CUPS/IPP setup for the NUC, native Windows/macOS queue setup, and print-history collector.
+- [`windows-agent/`](windows-agent/) — Windows service for the NUC.
+- `print-client/` — planned native Windows and macOS installers that create the system printer queue.
 
 ## Current implementation status
 
-The test Cloudflare Worker is an API only; its `/` endpoint is not a staff interface. The IPP queue setup, history collector, and metadata receiver are implemented in source, and the D1 history migration is applied. The NUC itself still needs setup, and Windows/macOS client queues still need installation and a real print test. Do not send staff to the test URL to print.
+The test Cloudflare Worker is an API only; its `/` endpoint is not a staff interface. The Windows NUC agent source exists, but the current API does not yet provide the print queue endpoints it needs. The system-wide Windows/macOS print client has not been built. No end-to-end printing is available yet; do not send staff to the test URL to print.
 
 ## Next setup steps
 
-1. Set up an IPP/CUPS queue on the NUC and connect it to the HP over IPP.
-2. Add the queue once on Windows and macOS computers; test printing from normal desktop applications.
-3. Install the NUC print-history collector and confirm recent job events reach the test API.
-4. Add an authenticated recent-history API for the agency dashboard later, after the print flow works.
+1. Build the Windows and macOS client installers, including their OS printer integration.
+2. Connect the clients to the Windows NUC service using the local Print Server login.
+3. Install the client on one Windows PC and one Mac and test printing from normal desktop applications.
+4. Finish recent-history API access for the agency dashboard after the print flow works.
 5. Set up production resources separately after test sign-off.
 
-The service records jobs reported as completed by the CUPS queue. That status does not verify that paper physically exited the printer.
+The service records when Windows accepts a job into the HP queue. That status does not verify that paper physically exited the printer.
