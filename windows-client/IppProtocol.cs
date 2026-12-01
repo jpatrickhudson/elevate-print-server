@@ -60,7 +60,7 @@ internal sealed class IppResponse
         if (jobId > 0) result.Add(0x02, 0x21, "job-id", jobId).Add(0x02, 0x23, "job-state", 3);
         return result;
     }
-    public static IppResponse Error(IppRequest request, ushort status, string message) => new(request.RequestId, status).Add(0x01, 0x41, "status-message", message);
+    public static IppResponse Error(IppRequest request, ushort status, string message) => new IppResponse(request.RequestId, status).Add(0x01, 0x41, "status-message", message);
 
     public static IppResponse PrinterAttributes(int requestId)
     {
