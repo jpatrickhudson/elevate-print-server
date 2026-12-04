@@ -22,7 +22,7 @@ lipo -create "$OUT/ElevatePrintClient-arm64" "$OUT/ElevatePrintClient-x86_64" \
 rm "$OUT/ElevatePrintClient-arm64" "$OUT/ElevatePrintClient-x86_64"
 
 cp "$ROOT/Sources/Client/install-printer.sh" "$APP/Contents/Resources/install-printer.sh"
-cp "$ROOT/Sources/Client/elevate-ps.ppd" "$APP/Contents/Resources/elevate-ps.ppd"
+cp "$ROOT/Sources/Client/elevate-pdf.ppd" "$APP/Contents/Resources/elevate-pdf.ppd"
 chmod 755 "$APP/Contents/Resources/install-printer.sh"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
