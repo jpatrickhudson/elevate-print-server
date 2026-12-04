@@ -5,10 +5,7 @@ namespace Elevate.PrintAgent;
 public sealed record AgentConfiguration(
     string ApiUrl,
     string AgentToken,
-    string PrinterQueueName,
-    string SumatraPath,
-    string LibreOfficePath,
-    string GhostscriptPath)
+    string PrinterUri)
 {
     public static AgentConfiguration Load()
     {
@@ -27,10 +24,8 @@ public sealed record AgentConfiguration(
             throw new InvalidOperationException("ApiUrl must be an HTTPS URL.");
 
         Require(configuration.AgentToken, nameof(AgentToken));
-        Require(configuration.PrinterQueueName, nameof(PrinterQueueName));
-        Require(configuration.SumatraPath, nameof(SumatraPath));
-        Require(configuration.LibreOfficePath, nameof(LibreOfficePath));
-        Require(configuration.GhostscriptPath, nameof(GhostscriptPath));
+        if (!Uri.TryCreate(configuration.PrinterUri, UriKind.Absolute, out var printerUri) || (printerUri.Scheme != "ipp" && printerUri.Scheme != "ipps"))
+            throw new InvalidOperationException("PrinterUri must be an ipp:// or ipps:// printer address.");
         return configuration with { ApiUrl = configuration.ApiUrl.TrimEnd('/') };
     }
 
