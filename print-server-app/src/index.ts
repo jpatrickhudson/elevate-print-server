@@ -100,7 +100,7 @@ app.post("/api/print/jobs", requireUser, async (context) => {
   const storageKey = `jobs/${id}`;
   const now = Date.now();
   const mimeType = allowedMimeType(filename, file.type);
-  if (!mimeType) return context.json({ error: "Supported print files are PDF, PostScript, JPEG, and PNG." }, 415);
+  if (!mimeType) return context.json({ error: "The system print queue must send a PDF file." }, 415);
   await context.env.PRINT_FILES.put(storageKey, file.stream(), {
     httpMetadata: { contentType: mimeType },
     customMetadata: { jobId: id, userId: context.get("user").id },
@@ -246,7 +246,7 @@ function fromBase64(value: string) { return Uint8Array.from(atob(value), (char) 
 function sanitizeFilename(value: string) { return value.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 255) || "print-job.pdf"; }
 function allowedMimeType(filename: string, contentType: string) {
   const extension = filename.toLowerCase().split(".").pop();
-  const types: Record<string, string> = { pdf: "application/pdf", ps: "application/postscript", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
+  const types: Record<string, string> = { pdf: "application/pdf" };
   if (!extension || !types[extension]) return null;
   return types[extension] ?? contentType;
 }
