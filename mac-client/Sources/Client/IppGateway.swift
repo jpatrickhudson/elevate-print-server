@@ -78,10 +78,7 @@ final class IppGateway {
     private func upload(_ document: Data, format: String, request: IPPRequest) async throws -> String {
         let extensionName: String
         switch format.lowercased() {
-        case "application/postscript": extensionName = "ps"
         case "application/pdf": extensionName = "pdf"
-        case "image/jpeg": extensionName = "jpg"
-        case "image/png": extensionName = "png"
         default: throw IppFailure("The Mac print queue sent an unsupported format: \(format).")
         }
         let boundary = "ElevatePrint-\(UUID().uuidString)"
@@ -210,9 +207,8 @@ private enum IPPResponse {
         writer.attribute(group: 4, tag: 0x22, name: "printer-is-accepting-jobs", value: true)
         writer.attribute(group: 4, tag: 0x44, name: "printer-state-reasons", value: "none")
         writer.attribute(group: 4, tag: 0x44, name: "ipp-versions-supported", value: "2.0")
-        writer.attribute(group: 4, tag: 0x49, name: "document-format-supported", value: "application/postscript")
         writer.attribute(group: 4, tag: 0x49, name: "document-format-supported", value: "application/pdf")
-        writer.attribute(group: 4, tag: 0x49, name: "document-format-default", value: "application/postscript")
+        writer.attribute(group: 4, tag: 0x49, name: "document-format-default", value: "application/pdf")
         writer.attribute(group: 4, tag: 0x44, name: "sides-supported", value: "one-sided")
         writer.attribute(group: 4, tag: 0x44, name: "sides-supported", value: "two-sided-long-edge")
         writer.attribute(group: 4, tag: 0x44, name: "sides-supported", value: "two-sided-short-edge")
