@@ -96,14 +96,8 @@ public sealed class PrintGatewayHost : IDisposable
     private async Task UploadJobAsync(IppRequest request, string format, CancellationToken cancellationToken)
     {
         if (request.Document.Length == 0) throw new InvalidOperationException("The print job did not include document data.");
-        var extension = format.ToLowerInvariant() switch
-        {
-            "application/pdf" => ".pdf",
-            "application/postscript" => ".ps",
-            "image/jpeg" => ".jpg",
-            "image/png" => ".png",
-            _ => throw new InvalidOperationException($"The operating system sent an unsupported format: {format}.")
-        };
+        if (!format.Equals("application/pdf", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The workstation print queue must send PDF data.");
         using var content = new MultipartFormDataContent();
         var file = new ByteArrayContent(request.Document);
         file.Headers.ContentType = new MediaTypeHeaderValue(format);
@@ -133,7 +127,7 @@ public sealed class PrintGatewayHost : IDisposable
 
     private static string NormalizeMedia(string media) => media switch { "na-letter" => "letter", "na-legal" => "legal", "iso-a4" => "a4", _ => media };
     private static string SafeTitle(string value) => new(value.Where(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.').Take(120).ToArray());
-    private static readonly HashSet<string> AllowedFormats = new(StringComparer.OrdinalIgnoreCase) { "application/pdf", "application/postscript", "image/jpeg", "image/png" };
+    private static readonly HashSet<string> AllowedFormats = new(StringComparer.OrdinalIgnoreCase) { "application/pdf" };
 
     public void Dispose() { _stop?.Cancel(); if (_listener.IsListening) _listener.Stop(); _listener.Close(); _client.Dispose(); _stop?.Dispose(); }
 }
