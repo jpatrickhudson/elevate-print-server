@@ -125,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func installQueue() {
         guard token != nil, let resources = Bundle.main.resourceURL else { return }
         let script = resources.appendingPathComponent("install-printer.sh")
-        let ppd = resources.appendingPathComponent("elevate-ps.ppd").path
+        let ppd = resources.appendingPathComponent("elevate-pdf.ppd").path
         guard FileManager.default.fileExists(atPath: script.path), FileManager.default.fileExists(atPath: ppd) else {
             status.stringValue = "The installer files are missing from this build."; return
         }
