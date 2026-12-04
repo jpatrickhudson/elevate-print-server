@@ -4,6 +4,7 @@ public sealed record PrintJob(
     string Id,
     string OriginalFilename,
     string MimeType,
+    string UserId,
     PrintOptions Options);
 
 public sealed record PrintOptions(
