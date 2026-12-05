@@ -6,7 +6,7 @@ var configuration = AgentConfiguration.Load();
 builder.Services.AddWindowsService(options => options.ServiceName = "Elevate Print Agent");
 builder.Services.AddSingleton(configuration);
 builder.Services.AddHttpClient<PrintApiClient>();
-builder.Services.AddSingleton<DocumentPrinter>();
+builder.Services.AddHttpClient<DocumentPrinter>();
 builder.Services.AddHostedService<PrintAgentWorker>();
 
 await builder.Build().RunAsync();

@@ -5,3 +5,8 @@ elevate-test-checkout/
 Elevate.PrintAgent-test-source.zip
 node_modules/
 dist/
+mac-client/.build/
+mac-client/dist/
+windows-client/publish/
+windows-agent/bin/
+windows-agent/obj/

@@ -1,9 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$PublishDirectory,
   [Parameter(Mandatory = $true)][string]$ApiUrl,
-  [Parameter(Mandatory = $true)][string]$PrinterQueueName,
-  [Parameter(Mandatory = $true)][string]$SumatraPath,
-  [Parameter(Mandatory = $true)][string]$LibreOfficePath
+  [Parameter(Mandatory = $true)][string]$PrinterUri
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,9 +24,7 @@ try {
   $configuration = @{
     ApiUrl = $ApiUrl.TrimEnd('/')
     AgentToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
-    PrinterQueueName = $PrinterQueueName
-    SumatraPath = $SumatraPath
-    LibreOfficePath = $LibreOfficePath
+    PrinterUri = $PrinterUri.TrimEnd('/')
   } | ConvertTo-Json
   $configurationPath = Join-Path $dataDirectory "agent.json"
   Set-Content -Path $configurationPath -Value $configuration -Encoding UTF8
@@ -47,7 +43,7 @@ if (Get-Service $serviceName -ErrorAction SilentlyContinue) {
 
 sc.exe create $serviceName binPath= "`"$installDirectory\Elevate.PrintAgent.exe`"" start= auto DisplayName= "Elevate Print Agent" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not create the print agent service." }
-sc.exe description $serviceName "Receives authenticated print jobs from Elevate and submits them to the configured local Windows printer queue." | Out-Null
+sc.exe description $serviceName "Receives authenticated print jobs from Elevate and sends PDF print jobs directly to the office HP printer over IPP." | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not set the print agent service description." }
 sc.exe failure $serviceName reset= 86400 actions= restart/5000/restart/30000/restart/60000 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not configure automatic service recovery." }

@@ -1,95 +1,74 @@
-using System.Diagnostics;
+using System.Buffers.Binary;
+using System.Net.Http.Headers;
+using System.Text;
 
 namespace Elevate.PrintAgent;
 
-public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfiguration configuration)
+public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, HttpClient http, AgentConfiguration configuration)
 {
-    private readonly string _printerName = configuration.PrinterQueueName;
-    private readonly string _sumatraPath = configuration.SumatraPath;
-    private readonly string _libreOfficePath = configuration.LibreOfficePath;
-
     public async Task<int?> PrintAsync(string source, PrintJob job, CancellationToken cancellationToken)
     {
-        var extension = Path.GetExtension(source).ToLowerInvariant();
-        if (extension is not (".pdf" or ".docx" or ".xlsx" or ".pptx" or ".jpg" or ".jpeg" or ".png"))
-            throw new InvalidOperationException("The submitted file type is not supported.");
-
-        var pdf = extension == ".pdf" ? source : await ConvertToPdfAsync(source, cancellationToken);
-        var settings = BuildSettings(job.Options);
-        logger.LogInformation("Submitting {Filename} to {Printer} with settings {Settings}", job.OriginalFilename, _printerName, settings);
-        await RunAsync(_sumatraPath,
-            ["-silent", "-print-to", _printerName, "-print-settings", settings, pdf],
-            cancellationToken);
-
-        if (pdf != source)
+        if (!Path.GetExtension(source).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The workstation must send print-ready PDF data.");
+        var printerUri = new Uri(configuration.PrinterUri);
+        var httpUri = new UriBuilder(printerUri)
         {
-            try { File.Delete(pdf); } catch { /* best-effort cleanup */ }
-        }
+            Scheme = printerUri.Scheme == "ipps" ? "https" : "http",
+            Port = printerUri.IsDefaultPort ? (printerUri.Scheme == "ipps" ? 443 : 631) : printerUri.Port,
+        }.Uri;
+        var pdf = await File.ReadAllBytesAsync(source, cancellationToken);
+        var requestId = Random.Shared.Next(1, int.MaxValue);
+        using var content = new ByteArrayContent(BuildIppJob(printerUri, job, requestId, pdf));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/ipp");
+        using var response = await http.PostAsync(httpUri, content, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var ippReply = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        if (ippReply.Length < 8) throw new InvalidOperationException("The HP printer returned an incomplete IPP response.");
+        var status = BinaryPrimitives.ReadUInt16BigEndian(ippReply.AsSpan(2, 2));
+        if (status >= 0x0100) throw new InvalidOperationException($"The HP printer rejected the job (IPP status 0x{status:X4}).");
+        logger.LogInformation("The HP printer accepted {Filename} directly over IPP", job.OriginalFilename);
         return null;
     }
 
-    private async Task<string> ConvertToPdfAsync(string source, CancellationToken cancellationToken)
+    private static byte[] BuildIppJob(Uri printerUri, PrintJob job, int requestId, byte[] document)
     {
-        var outputDirectory = Path.GetDirectoryName(source)!;
-        var expected = Path.ChangeExtension(source, ".pdf");
-        try { File.Delete(expected); } catch { }
-
-        await RunAsync(_libreOfficePath,
-            ["--headless", "--convert-to", "pdf", "--outdir", outputDirectory, source],
-            cancellationToken);
-
-        if (!File.Exists(expected))
-            throw new InvalidOperationException("Document conversion did not produce a PDF. Check the LibreOffice installation and file format.");
-        return expected;
+        using var stream = new MemoryStream();
+        stream.Write([2, 0]); WriteUInt16(stream, 0x0002); WriteInt32(stream, requestId);
+        stream.WriteByte(0x01);
+        AddText(stream, 0x47, "attributes-charset", "utf-8");
+        AddText(stream, 0x48, "attributes-natural-language", "en");
+        AddText(stream, 0x45, "printer-uri", printerUri.ToString());
+        AddText(stream, 0x42, "requesting-user-name", job.UserId);
+        AddText(stream, 0x42, "job-name", job.OriginalFilename);
+        AddText(stream, 0x49, "document-format", "application/pdf");
+        stream.WriteByte(0x02);
+        AddInteger(stream, "copies", Math.Clamp(job.Options.Copies, 1, 50));
+        AddText(stream, 0x44, "sides", job.Options.Duplex switch { "long-edge" => "two-sided-long-edge", "short-edge" => "two-sided-short-edge", _ => "one-sided" });
+        AddText(stream, 0x44, "print-color-mode", job.Options.Color == "grayscale" ? "monochrome" : "color");
+        AddText(stream, 0x44, "media", MediaName(job.Options.PaperSize));
+        AddInteger(stream, "orientation-requested", job.Options.Orientation == "landscape" ? 4 : 3, 0x23);
+        AddText(stream, 0x44, "multiple-document-handling", job.Options.Collate ? "separate-documents-collated-copies" : "separate-documents-uncollated-copies");
+        stream.WriteByte(0x03);
+        stream.Write(document);
+        return stream.ToArray();
     }
 
-    private static string BuildSettings(PrintOptions options)
+    private static string MediaName(string value) => value switch
     {
-        var settings = new List<string>();
-        if (options.PageRange.Length > 0) settings.Add(options.PageRange);
-        settings.Add(options.Color == "grayscale" ? "monochrome" : "color");
-        settings.Add(options.Duplex switch
-        {
-            "long-edge" => "duplexlong",
-            "short-edge" => "duplexshort",
-            _ => "simplex",
-        });
-        settings.Add($"{Math.Clamp(options.Copies, 1, 50)}x");
-        settings.Add(options.Collate ? "collate" : "nocollate");
-        settings.Add("fit");
-        settings.Add($"paper={NormalizePaper(options.PaperSize)}");
-        settings.Add($"bin={NormalizeTray(options.InputTray)}");
-        if (options.Orientation == "landscape") settings.Add("rotate=90");
-        return string.Join(',', settings);
-    }
-
-    private static string NormalizePaper(string value) => value switch
-    {
-        "letter" => "letter",
-        "legal" => "legal",
-        "executive" => "executive",
-        "statement" => "statement",
-        "oficio" => "oficio",
-        "4x6" => "4 x 6",
-        "5x7" => "5 x 7",
-        "5x8" => "5 x 8",
-        _ => "letter",
+        "legal" => "na_legal_8.5x14in",
+        "a4" => "iso_a4_210x297mm",
+        _ => "na_letter_8.5x11in",
     };
 
-    private static string NormalizeTray(string value) => value switch
+    private static void AddText(Stream stream, byte tag, string name, string value) => AddAttribute(stream, tag, name, Encoding.UTF8.GetBytes(value));
+    private static void AddInteger(Stream stream, string name, int value, byte tag = 0x21)
     {
-        "tray1" => "1",
-        "tray2" => "2",
-        _ => "auto",
-    };
-
-    private static async Task RunAsync(string executable, IReadOnlyList<string> args, CancellationToken cancellationToken)
-    {
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true };
-        foreach (var arg in args) start.ArgumentList.Add(arg);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {Path.GetFileName(executable)}.");
-        await process.WaitForExitAsync(cancellationToken);
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException($"{Path.GetFileName(executable)} exited with code {process.ExitCode}.");
+        var bytes = new byte[4]; BinaryPrimitives.WriteInt32BigEndian(bytes, value); AddAttribute(stream, tag, name, bytes);
     }
+    private static void AddAttribute(Stream stream, byte tag, string name, byte[] value)
+    {
+        stream.WriteByte(tag); var key = Encoding.UTF8.GetBytes(name); WriteUInt16(stream, (ushort)key.Length); stream.Write(key); WriteUInt16(stream, (ushort)value.Length); stream.Write(value);
+    }
+    private static void WriteUInt16(Stream stream, ushort value) { Span<byte> bytes = stackalloc byte[2]; BinaryPrimitives.WriteUInt16BigEndian(bytes, value); stream.Write(bytes); }
+    private static void WriteInt32(Stream stream, int value) { Span<byte> bytes = stackalloc byte[4]; BinaryPrimitives.WriteInt32BigEndian(bytes, value); stream.Write(bytes); }
 }
