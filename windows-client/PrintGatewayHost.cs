@@ -101,7 +101,7 @@ public sealed class PrintGatewayHost : IDisposable
         using var content = new MultipartFormDataContent();
         var file = new ByteArrayContent(request.Document);
         file.Headers.ContentType = new MediaTypeHeaderValue(format);
-        content.Add(file, "file", SafeTitle(request.GetText("document-name") ?? "print-job") + extension);
+        content.Add(file, "file", SafeTitle(request.GetText("document-name") ?? "print-job") + ".pdf");
         var options = new
         {
             copies = Math.Clamp(request.GetInt("copies") ?? 1, 1, 50),
