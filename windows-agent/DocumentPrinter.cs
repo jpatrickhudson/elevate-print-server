@@ -46,6 +46,7 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, HttpClient 
         AddText(stream, 0x44, "sides", job.Options.Duplex switch { "long-edge" => "two-sided-long-edge", "short-edge" => "two-sided-short-edge", _ => "one-sided" });
         AddText(stream, 0x44, "print-color-mode", job.Options.Color == "grayscale" ? "monochrome" : "color");
         AddText(stream, 0x44, "media", MediaName(job.Options.PaperSize));
+        AddText(stream, 0x44, "print-scaling", "fit");
         AddInteger(stream, "orientation-requested", job.Options.Orientation == "landscape" ? 4 : 3, 0x23);
         AddText(stream, 0x44, "multiple-document-handling", job.Options.Collate ? "separate-documents-collated-copies" : "separate-documents-uncollated-copies");
         stream.WriteByte(0x03);
