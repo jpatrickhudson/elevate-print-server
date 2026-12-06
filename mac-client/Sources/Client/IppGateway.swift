@@ -77,8 +77,14 @@ final class IppGateway {
 
     private func upload(_ document: Data, format: String, request: IPPRequest) async throws -> String {
         let extensionName: String
+        let uploadFormat: String
         switch format.lowercased() {
-        case "application/pdf": extensionName = "pdf"
+        case "application/pdf":
+            extensionName = "pdf"
+            uploadFormat = "application/pdf"
+        case "application/octet-stream" where document.starts(with: Data("%PDF-".utf8)):
+            extensionName = "pdf"
+            uploadFormat = "application/pdf"
         default: throw IppFailure("The Mac print queue sent an unsupported format: \(format).")
         }
         let boundary = "ElevatePrint-\(UUID().uuidString)"
@@ -97,7 +103,7 @@ final class IppGateway {
         var payload = Data()
         payload.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"options\"\r\nContent-Type: application/json\r\n\r\n".utf8))
         payload.append(optionData)
-        payload.append(Data("\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(title).\(extensionName)\"\r\nContent-Type: \(format)\r\n\r\n".utf8))
+        payload.append(Data("\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(title).\(extensionName)\"\r\nContent-Type: \(uploadFormat)\r\n\r\n".utf8))
         payload.append(document)
         payload.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
