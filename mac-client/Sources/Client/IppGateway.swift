@@ -129,12 +129,18 @@ private final class HTTPState {
     var bytes = Data()
     private var headerEnd: Range<Data.Index>?
     private var bodyLength: Int?
+    private var usesChunkedTransfer = false
     private(set) var method = ""
     private(set) var path = ""
     private(set) var contentLength = 0
     var body: Data? {
-        guard let headerEnd, let bodyLength, bytes.count >= headerEnd.upperBound + bodyLength else { return nil }
-        return bytes.subdata(in: headerEnd.upperBound..<(headerEnd.upperBound + bodyLength))
+        guard let headerEnd else { return nil }
+        let bodyStart = headerEnd.upperBound
+        if usesChunkedTransfer {
+            return Self.decodeChunkedBody(bytes.subdata(in: bodyStart..<bytes.count))
+        }
+        guard let bodyLength, bytes.count >= bodyStart + bodyLength else { return nil }
+        return bytes.subdata(in: bodyStart..<(bodyStart + bodyLength))
     }
     var hasCompleteBody: Bool { body != nil }
 
@@ -149,10 +155,48 @@ private final class HTTPState {
         path = first.dropFirst().first.map(String.init) ?? ""
         for line in lines.dropFirst() {
             let pair = line.split(separator: ":", maxSplits: 1).map(String.init)
-            if pair.count == 2 && pair[0].lowercased() == "content-length" { contentLength = Int(pair[1].trimmingCharacters(in: .whitespaces)) ?? 0 }
+            guard pair.count == 2 else { continue }
+            let name = pair[0].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = pair[1].trimmingCharacters(in: .whitespaces)
+            if name == "content-length" { contentLength = Int(value) ?? 0 }
+            if name == "transfer-encoding" && value.lowercased().split(separator: ",").contains(where: { String($0).trimmingCharacters(in: .whitespaces) == "chunked" }) {
+                usesChunkedTransfer = true
+            }
         }
-        bodyLength = contentLength
+        bodyLength = usesChunkedTransfer ? nil : contentLength
         return self
+    }
+
+    private static func decodeChunkedBody(_ data: Data) -> Data? {
+        var decoded = Data()
+        var cursor = 0
+        while true {
+            guard let lineEnd = crlfIndex(in: data, from: cursor) else { return nil }
+            let sizeLine = String(decoding: data[cursor..<lineEnd], as: UTF8.self)
+            let sizeText = String(sizeLine.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)[0])
+                .trimmingCharacters(in: .whitespaces)
+            guard let chunkSize = Int(sizeText, radix: 16), chunkSize >= 0 else { return nil }
+            cursor = lineEnd + 2
+
+            if chunkSize == 0 {
+                if cursor + 2 <= data.count, data[cursor] == 13, data[cursor + 1] == 10 { return decoded }
+                guard let trailersEnd = data.range(of: Data("\r\n\r\n".utf8), in: cursor..<data.count) else { return nil }
+                return decoded
+            }
+            guard chunkSize <= 31 * 1024 * 1024,
+                  decoded.count <= 31 * 1024 * 1024 - chunkSize,
+                  cursor + chunkSize + 2 <= data.count,
+                  data[cursor + chunkSize] == 13,
+                  data[cursor + chunkSize + 1] == 10 else { return nil }
+            decoded.append(data.subdata(in: cursor..<(cursor + chunkSize)))
+            cursor += chunkSize + 2
+        }
+    }
+
+    private static func crlfIndex(in data: Data, from start: Int) -> Int? {
+        guard start + 1 < data.count else { return nil }
+        for index in start..<(data.count - 1) where data[index] == 13 && data[index + 1] == 10 { return index }
+        return nil
     }
 }
 
