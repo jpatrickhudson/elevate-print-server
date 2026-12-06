@@ -6,7 +6,8 @@ import type { AppEnv, Bindings, PrintOptions, PrintUser } from "./types";
 const app = new Hono<AppEnv>();
 const MAX_UPLOAD_BYTES = 30 * 1024 * 1024;
 const SESSION_DAYS = 30;
-const PASSWORD_ITERATIONS = 210_000;
+// Cloudflare Workers WebCrypto currently supports up to 100,000 PBKDF2 iterations.
+const PASSWORD_ITERATIONS = 100_000;
 const requireUser = createMiddleware<AppEnv>(async (context, next) => {
   const token = context.req.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
   if (!token) return context.json({ error: "Sign in required." }, 401);
