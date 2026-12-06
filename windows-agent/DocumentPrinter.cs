@@ -16,18 +16,27 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, HttpClient 
             Scheme = printerUri.Scheme == "ipps" ? "https" : "http",
             Port = printerUri.IsDefaultPort ? (printerUri.Scheme == "ipps" ? 443 : 631) : printerUri.Port,
         }.Uri;
-        var pdf = await File.ReadAllBytesAsync(source, cancellationToken);
-        var requestId = Random.Shared.Next(1, int.MaxValue);
-        using var content = new ByteArrayContent(BuildIppJob(printerUri, job, requestId, pdf));
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/ipp");
-        using var response = await http.PostAsync(httpUri, content, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var ippReply = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-        if (ippReply.Length < 8) throw new InvalidOperationException("The HP printer returned an incomplete IPP response.");
-        var status = BinaryPrimitives.ReadUInt16BigEndian(ippReply.AsSpan(2, 2));
-        if (status >= 0x0100) throw new InvalidOperationException($"The HP printer rejected the job (IPP status 0x{status:X4}).");
-        logger.LogInformation("The HP printer accepted {Filename} directly over IPP", job.OriginalFilename);
-        return null;
+        var scaledPath = Path.Combine(Path.GetTempPath(), $"elevate-print-{Guid.NewGuid():N}.pdf");
+        try
+        {
+            PdfPageScaler.CreatePrintableCopy(source, scaledPath, job.Options.PaperSize, job.Options.Orientation);
+            var pdf = await File.ReadAllBytesAsync(scaledPath, cancellationToken);
+            var requestId = Random.Shared.Next(1, int.MaxValue);
+            using var content = new ByteArrayContent(BuildIppJob(printerUri, job, requestId, pdf));
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/ipp");
+            using var response = await http.PostAsync(httpUri, content, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var ippReply = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            if (ippReply.Length < 8) throw new InvalidOperationException("The HP printer returned an incomplete IPP response.");
+            var status = BinaryPrimitives.ReadUInt16BigEndian(ippReply.AsSpan(2, 2));
+            if (status >= 0x0100) throw new InvalidOperationException($"The HP printer rejected the job (IPP status 0x{status:X4}).");
+            logger.LogInformation("The HP printer accepted {Filename} directly over IPP", job.OriginalFilename);
+            return null;
+        }
+        finally
+        {
+            try { File.Delete(scaledPath); } catch { /* best-effort cleanup */ }
+        }
     }
 
     private static byte[] BuildIppJob(Uri printerUri, PrintJob job, int requestId, byte[] document)
@@ -46,7 +55,6 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, HttpClient 
         AddText(stream, 0x44, "sides", job.Options.Duplex switch { "long-edge" => "two-sided-long-edge", "short-edge" => "two-sided-short-edge", _ => "one-sided" });
         AddText(stream, 0x44, "print-color-mode", job.Options.Color == "grayscale" ? "monochrome" : "color");
         AddText(stream, 0x44, "media", MediaName(job.Options.PaperSize));
-        AddText(stream, 0x44, "print-scaling", "fit");
         AddInteger(stream, "orientation-requested", job.Options.Orientation == "landscape" ? 4 : 3, 0x23);
         AddText(stream, 0x44, "multiple-document-handling", job.Options.Collate ? "separate-documents-collated-copies" : "separate-documents-uncollated-copies");
         stream.WriteByte(0x03);
