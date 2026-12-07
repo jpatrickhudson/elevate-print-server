@@ -220,9 +220,14 @@ public sealed class DocumentPrinter(
         WriteTextAttribute(stream, 0x42, "job-name", SafeJobName(job.OriginalFilename));
         WriteTextAttribute(stream, 0x49, "document-format", "application/pdf");
 
+        stream.WriteByte(0x02); // job-attributes-tag
+        // Fit the entire PDF page inside the printer's printable area. This HP
+        // supports the standardized "fit" mode; without it, full-bleed artwork
+        // is clipped when the original-size PDF reaches the printer.
+        WriteKeywordAttribute(stream, "print-scaling", "fit");
+
         if (includePrintOptions)
         {
-            stream.WriteByte(0x02); // job-attributes-tag
             WriteIntegerAttribute(stream, "copies", Math.Clamp(job.Options.Copies, 1, 999));
             WriteKeywordAttribute(stream, "media", MediaKeyword(job.Options.PaperSize));
             WriteKeywordAttribute(stream, "sides", job.Options.Duplex.ToLowerInvariant() switch
