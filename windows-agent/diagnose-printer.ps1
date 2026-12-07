@@ -54,7 +54,9 @@ $requestedAttributes = @(
     'document-format-supported',
     'media-supported',
     'sides-supported',
-    'print-color-mode-supported'
+    'print-color-mode-supported',
+    'print-scaling-supported',
+    'print-scaling-default'
 )
 for ($i = 0; $i -lt $requestedAttributes.Count; $i++) {
     $name = if ($i -eq 0) { 'requested-attributes' } else { '' }
