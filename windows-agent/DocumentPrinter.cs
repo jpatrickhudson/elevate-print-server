@@ -28,6 +28,7 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfig
             throw new InvalidOperationException($"The Windows printer queue '{configuration.PrinterName}' is not installed or available to the print service. Install the HP printer on the NUC so it prints correctly there, then try again.");
 
         ConfigurePrinter(document, job);
+        document.OriginAtMargins = false;
         var pagePosition = 0;
         document.PrintPage += (_, args) =>
         {
@@ -44,17 +45,18 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfig
                 options: new RenderOptions(Dpi: RenderDpi, WithAnnotations: true, WithFormFill: true));
             using var image = ToBitmap(bitmap);
 
-            args.Graphics.PageUnit = GraphicsUnit.Display;
             args.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
             args.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             args.Graphics.SmoothingMode = SmoothingMode.HighQuality;
 
-            // Keep the full rendered page inside the driver's margin bounds. Never crop or stretch it.
-            var bounds = args.MarginBounds;
-            var factor = Math.Min((float)bounds.Width / image.Width, (float)bounds.Height / image.Height);
-            var width = Math.Max(1, (int)Math.Floor(image.Width * factor));
-            var height = Math.Max(1, (int)Math.Floor(image.Height * factor));
-            var destination = new Rectangle(
+            // Use the printer driver's real clip rectangle. MarginBounds is in page coordinates,
+            // while the graphics origin may be offset to the printable area on WSD/IPP queues.
+            // Mixing those coordinate systems can shift the image into the clipped region.
+            var bounds = args.Graphics.VisibleClipBounds;
+            var factor = Math.Min(bounds.Width / image.Width, bounds.Height / image.Height);
+            var width = Math.Max(1f, image.Width * factor);
+            var height = Math.Max(1f, image.Height * factor);
+            var destination = new RectangleF(
                 bounds.Left + (bounds.Width - width) / 2,
                 bounds.Top + (bounds.Height - height) / 2,
                 width,
@@ -62,7 +64,7 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfig
             args.Graphics.DrawImage(image, destination);
             args.HasMorePages = pagePosition < pages.Count;
 
-            logger.LogInformation("Rendered PDF page {Page} of {PageCount} at {Dpi} DPI and fitted it inside the Windows printer's printable area", pageIndex + 1, pageCount, RenderDpi);
+            logger.LogInformation("Rendered PDF page {Page} of {PageCount} at {Dpi} DPI. Driver clip bounds are {ClipBounds}; page bounds are {PageBounds}; margin bounds are {MarginBounds}", pageIndex + 1, pageCount, RenderDpi, bounds, args.PageBounds, args.MarginBounds);
         };
 
         logger.LogInformation("Submitting {Filename} through Windows printer queue {Printer}; paper {Paper}, orientation {Orientation}, copies {Copies}, color {Color}, duplex {Duplex}",
@@ -97,7 +99,7 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfig
 
         document.DefaultPageSettings.Color = !job.Options.Color.Equals("grayscale", StringComparison.OrdinalIgnoreCase);
         document.DefaultPageSettings.Landscape = job.Options.Orientation.Equals("landscape", StringComparison.OrdinalIgnoreCase);
-        document.DefaultPageSettings.Margins = new Margins(50, 50, 50, 50);
+        document.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
 
         var expectedKind = job.Options.PaperSize.ToLowerInvariant() switch
         {
