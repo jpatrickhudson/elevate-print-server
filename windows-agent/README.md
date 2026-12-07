@@ -1,14 +1,11 @@
 # Elevate Print Agent
 
-The Windows 11 Pro NUC runs this service and polls Elevate over outbound HTTPS. It does not accept inbound connections and does not share the Windows printer queue with client computers.
+The Windows 11 Pro NUC runs this single service. It polls Elevate over outbound HTTPS and sends each original PDF directly to the printer's IPP endpoint. The printer handles PDF rendering natively; the agent does not need a Windows printer queue, third-party converter, or separate print dependency.
 
 ## NUC prerequisites
 
-- Install the HP Color LaserJet Enterprise 5700 driver and add the printer as a Windows queue. Use the exact queue name shown in **Settings → Bluetooth & devices → Printers & scanners**.
-- Install SumatraPDF (command-line PDF printing) and LibreOffice (conversion of DOCX, XLSX, PPTX, JPG, and PNG to PDF).
-- On a Windows build machine, install the .NET 10 SDK and publish this project with `dotnet publish -c Release -r win-x64 --self-contained false`.
-- On the NUC, install the .NET 10 x64 Runtime. The SDK is only needed on the machine that builds the service.
-- Install SumatraPDF for all users so the Local System service can access it, and confirm the executable path below. Install LibreOffice for all users as well.
+- Enable the printer's IPP service and reserve its office-network address. The HP Color LaserJet Enterprise 5700 supports native PDF printing.
+- On a Windows build machine, install the .NET 10 SDK. The GitHub Actions build publishes the self-contained service package.
 
 ## Configure and install
 
@@ -16,17 +13,15 @@ Run PowerShell as Administrator:
 
 ```powershell
 .\install-service.ps1 `
-  -PublishDirectory .\bin\Release\net10.0-windows\win-x64\publish `
+  -PublishDirectory .\publish `
   -ApiUrl https://elevate-print-server-test.elevatesocial.workers.dev `
-  -PrinterQueueName 'HP Color LaserJet Enterprise 5700' `
-  -SumatraPath 'C:\Program Files\SumatraPDF\SumatraPDF.exe' `
-  -LibreOfficePath 'C:\Program Files\LibreOffice\program\soffice.exe'
+  -PrinterUri 'ipp://192.168.50.2/ipp/print'
 ```
 
-The installer prompts for the Worker token without echoing it, writes configuration to `%ProgramData%\ElevatePrintAgent\agent.json`, restricts access to Local System and local Administrators, and registers the service to start automatically with restart recovery after failures. Keep the agent token private; rotate it in Cloudflare and on the NUC together. The service runs as Local System and needs access to the printer queue and the conversion executables.
+Use the printer's direct address, such as `ipp://192.168.50.2/ipp/print`. When updating an existing install, the installer reuses its saved Worker token, so it does not need to be pasted again. The configuration stays in `%ProgramData%\ElevatePrintAgent\agent.json`, readable only by Local System and local Administrators. The service starts automatically with restart recovery after failures. The old `-PrinterName` installer option is still accepted for upgrade compatibility but is no longer used.
 
 ## Supported settings
 
-The agent maps page range, copies, collation, color/grayscale, simplex/duplex, paper size, and tray selection to SumatraPDF's silent print interface. Orientation is handled as a 90-degree rotation for landscape jobs. The HP driver must expose the requested media and tray. A job is marked **Submitted** after SumatraPDF reports that Windows accepted it; this does not prove the pages physically exited the printer.
+The agent sends the original PDF as an IPP `Print-Job`, along with paper size, orientation, copies, color, duplex, and page-range settings. This preserves the PDF page geometry and lets the HP printer's native PDF interpreter render it. Event Viewer > Windows Logs > Application records when the printer accepts the job. A successful IPP response confirms acceptance; confirm the paper physically printed at the device.
 
-The agent deletes its local temporary file after each attempt. Failed cloud files are retained for troubleshooting for up to 24 hours; successful file objects are deleted by Elevate after queue submission.
+The agent deletes its local temporary file after each attempt. Cloud print files remain available for reprints for up to 30 days, after which scheduled cleanup removes them.
