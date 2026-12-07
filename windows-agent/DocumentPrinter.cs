@@ -17,7 +17,7 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfig
             throw new InvalidOperationException("The workstation must send print-ready PDF data.");
 
         using var pdf = File.OpenRead(source);
-        var pageCount = Conversion.GetPageCount(pdf);
+        var pageCount = Conversion.GetPageCount(pdf, leaveOpen: true);
         var pages = ParsePageRange(job.Options.PageRange, pageCount);
         pdf.Position = 0;
 
