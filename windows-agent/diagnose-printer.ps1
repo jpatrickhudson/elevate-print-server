@@ -3,7 +3,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Net.Http
 
 function Write-IppUInt16([System.IO.Stream]$Stream, [int]$Value) {
     $Stream.WriteByte([byte](($Value -shr 8) -band 255))
@@ -65,15 +64,35 @@ $requestBytes = $stream.ToArray()
 $stream.Dispose()
 
 $endpoint = [System.UriBuilder]::new('http', ([uri]$PrinterUri).Host, 631, ([uri]$PrinterUri).AbsolutePath).Uri
-$content = [System.Net.Http.ByteArrayContent]::new($requestBytes)
-$content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::new('application/ipp')
-$client = [System.Net.Http.HttpClient]::new()
 $response = $null
+$requestStream = $null
+$responseStream = $null
 try {
-    $response = $client.PostAsync($endpoint, $content).GetAwaiter().GetResult()
-    $body = $response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
-    Write-Output ("HTTP response: {0} {1}" -f [int]$response.StatusCode, $response.ReasonPhrase)
-    if (-not $response.IsSuccessStatusCode) {
+    $request = [System.Net.HttpWebRequest]::Create($endpoint)
+    $request.Method = 'POST'
+    $request.ContentType = 'application/ipp'
+    $request.ContentLength = $requestBytes.Length
+    $request.Proxy = $null
+    $requestStream = $request.GetRequestStream()
+    $requestStream.Write($requestBytes, 0, $requestBytes.Length)
+    $requestStream.Dispose()
+    $requestStream = $null
+
+    try {
+        $response = $request.GetResponse()
+    } catch [System.Net.WebException] {
+        $response = $_.Exception.Response
+        if ($null -eq $response) { throw }
+    }
+    $httpStatus = [int]$response.StatusCode
+    $httpReason = $response.StatusDescription
+    $responseStream = $response.GetResponseStream()
+    $responseBuffer = [System.IO.MemoryStream]::new()
+    $responseStream.CopyTo($responseBuffer)
+    $body = $responseBuffer.ToArray()
+    $responseBuffer.Dispose()
+    Write-Output ("HTTP response: {0} {1}" -f $httpStatus, $httpReason)
+    if ($httpStatus -lt 200 -or $httpStatus -ge 300) {
         if ($body.Length -gt 0) { Write-Output ([System.Text.Encoding]::UTF8.GetString($body)) }
         return
     }
@@ -125,7 +144,7 @@ try {
         $attributes | Select-Object -Unique | ForEach-Object { Write-Output ("  " + $_) }
     }
 } finally {
+    if ($null -ne $requestStream) { $requestStream.Dispose() }
+    if ($null -ne $responseStream) { $responseStream.Dispose() }
     if ($null -ne $response) { $response.Dispose() }
-    $content.Dispose()
-    $client.Dispose()
 }
