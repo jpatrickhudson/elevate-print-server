@@ -15,7 +15,7 @@ The Windows artifact contains the tray client, NUC service, and their install sc
 
 On the Windows 11 Pro NUC:
 
-1. Give the HP Color LaserJet Enterprise 5700 a stable IP address or hostname and confirm IPP printing is enabled in the printer's network settings.
+1. Install the HP Color LaserJet Enterprise 5700 in Windows on the NUC and confirm a direct test print from the NUC has no clipping. Keep its current stable IP address (`192.168.50.2`).
 2. Extract the Windows artifact and open PowerShell **as Administrator** in its top folder.
 3. Run the installer below, replacing the IP address with the printer's stable network address. The script asks for the private agent token without showing it while you type.
 
@@ -23,10 +23,10 @@ On the Windows 11 Pro NUC:
 .\windows-agent\install-service.ps1 `
   -PublishDirectory .\windows-agent\publish `
   -ApiUrl https://elevate-print-server-test.elevatesocial.workers.dev `
-  -PrinterUri 'ipp://192.168.1.50/ipp/print'
+  -PrinterUri 'ipp://192.168.50.2/ipp/print'
 ```
 
-Replace `192.168.1.50` with the printer's stable IP address or hostname. The NUC agent sends PDF directly to HP over IPP. It needs no HP Windows queue, printer driver, or document conversion programs. The service stores its token in a folder readable only by Windows Local System and Administrators and starts automatically after reboot.
+The `PrinterUri` value is retained for compatibility with prior agent installs; the new agent sends jobs through the installed Windows printer queue. If its name in **Settings > Bluetooth & devices > Printers & scanners** differs from `HP Color LaserJet Enterprise 5700`, add `-PrinterName 'the exact queue name'` to the command. The service stores its token in a folder readable only by Windows Local System and Administrators and starts automatically after reboot.
 
 ## 3. Install the Windows workstation client
 
@@ -50,10 +50,10 @@ On each Mac running macOS 13 or later:
 
 ## 5. Send a test job
 
-From an ordinary app, open its system print dialog, select **HP Color LaserJet Enterprise 5700**, and print a one-page document. Open the client’s **Print Jobs** page to view recent jobs and reprint a retained job. **Printer Settings** sets the defaults used when you open the system print dialog; you can still change settings for an individual print there. Job files are retained for up to 30 days for reprints. **Submitted** means HP accepted the PDF print job over IPP; confirm the paper actually printed at the device.
+From an ordinary app, open its system print dialog, select **HP Color LaserJet Enterprise 5700**, and print a one-page document. The NUC agent renders the PDF at 300 DPI and fits the full page inside a half-inch margin before submitting it through the Windows printer driver. Open the client’s **Print Jobs** page to view recent jobs and reprint a retained job. **Printer Settings** sets the defaults used when you open the system print dialog; you can still change settings for an individual print there. Job files are retained for up to 30 days for reprints. **Submitted** means the NUC's Windows queue accepted the job; confirm the paper actually printed at the device.
 
 For agency dashboard display, the separate agency app needs its own release with the connector in [`elevate-integration/`](elevate-integration/README.md) and the `PRINT_SERVER_API_URL` and `PRINT_SERVER_API_TOKEN` server environment variables. Print Server user login stays local and is not shared with agency authentication.
 
 ## Current test-build limit
 
-The Mac and Windows packages are built automatically in GitHub Actions. The Mac build is ad-hoc signed rather than notarized. HP specifies native PDF printing and IPP 2.0 for this model. Confirm direct IPP printing and a physical test page with the office printer before staff-wide rollout.
+The Mac and Windows packages are built automatically in GitHub Actions. The Mac build is ad-hoc signed rather than notarized. Confirm the installed HP queue name and a physical test page with the office printer before staff-wide rollout.

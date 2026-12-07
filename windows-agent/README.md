@@ -1,12 +1,12 @@
 # Elevate Print Agent
 
-The Windows 11 Pro NUC runs this single service. It polls Elevate over outbound HTTPS and sends print-ready PDF directly to the HP printer over IPP. The NUC needs no HP driver, shared Windows queue, or document-conversion programs.
+The Windows 11 Pro NUC runs this single service. It polls Elevate over outbound HTTPS, renders each PDF page inside the agent, and sends it to the NUC's installed Windows printer queue. The HP driver handles the printer-specific page area and device options. The agent package bundles its PDF renderer; no separate converter program is installed.
 
 ## NUC prerequisites
 
-- Reserve a stable IP address or hostname for the HP printer and confirm that IPP printing is enabled. Its standard queue address is `ipp://PRINTER-ADDRESS/ipp/print`.
-- On a Windows build machine, install the .NET 10 SDK and publish this project with `dotnet publish -c Release -r win-x64 --self-contained false`.
-- The published service includes the .NET runtime. No additional runtime or print helper is installed on the NUC.
+- Install the HP Color LaserJet Enterprise 5700 on the NUC and confirm that a direct test print from the NUC is correct.
+- Use the printer queue name shown in Windows **Settings > Bluetooth & devices > Printers & scanners**. The default expected name is `HP Color LaserJet Enterprise 5700`.
+- On a Windows build machine, install the .NET 10 SDK. The GitHub Actions build publishes the self-contained service package.
 
 ## Configure and install
 
@@ -14,15 +14,15 @@ Run PowerShell as Administrator:
 
 ```powershell
 .\install-service.ps1 `
-  -PublishDirectory .\bin\Release\net10.0-windows\win-x64\publish `
+  -PublishDirectory .\publish `
   -ApiUrl https://elevate-print-server-test.elevatesocial.workers.dev `
-  -PrinterUri 'ipp://192.168.1.50/ipp/print'
+  -PrinterUri 'ipp://192.168.50.2/ipp/print'
 ```
 
-The installer prompts for the Worker token without echoing it, writes configuration to `%ProgramData%\ElevatePrintAgent\agent.json`, restricts access to Local System and local Administrators, and registers the service to start automatically with restart recovery after failures. Keep the agent token private; rotate it in Cloudflare and on the NUC together.
+`PrinterUri` remains in the installer command for compatibility with earlier packages; printing now goes through the Windows queue. If Windows uses a different queue name, add `-PrinterName 'name shown in Settings'`. The installer prompts for the Worker token without echoing it, writes configuration to `%ProgramData%\ElevatePrintAgent\agent.json`, restricts access to Local System and local Administrators, and registers the service to start automatically with restart recovery after failures.
 
 ## Supported settings
 
-The agent submits PDF directly using IPP 2.0 and sends copy count, color, duplex, paper size, and orientation with the job. The HP printer's own IPP response determines whether the job was accepted. A successful response still cannot guarantee that paper physically exited the printer.
+The agent renders PDF pages at 300 DPI and fits the full page, without stretching or cropping, inside a half-inch margin on the selected paper. It passes paper size, orientation, copies, color, duplex, and page range to the installed Windows printer queue. Event Viewer > Windows Logs > Application records queue submission and rendering details. A successful queue submission means Windows accepted the job; confirm the paper physically printed at the device.
 
-The agent deletes its local temporary file after each attempt. Cloud print files remain available for reprints for up to 30 days, after which scheduled cleanup removes them. For each job, the agent scales the PDF onto the selected paper with a half-inch safe margin and requests printer-side fit scaling; the Windows Application log records the applied scale and margin.
+The agent deletes its local temporary file after each attempt. Cloud print files remain available for reprints for up to 30 days, after which scheduled cleanup removes them.

@@ -1,85 +1,137 @@
-using System.Buffers.Binary;
-using System.Net.Http.Headers;
-using System.Text;
+using System.Drawing;
+using System.Drawing.Printing;
+using System.Drawing.Drawing2D;
+using PDFtoImage;
+using SkiaSharp;
 
 namespace Elevate.PrintAgent;
 
-public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, HttpClient http, AgentConfiguration configuration)
+public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfiguration configuration)
 {
-    public async Task<int?> PrintAsync(string source, PrintJob job, CancellationToken cancellationToken)
+    private const int RenderDpi = 300;
+
+    public Task<int?> PrintAsync(string source, PrintJob job, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!Path.GetExtension(source).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The workstation must send print-ready PDF data.");
-        var printerUri = new Uri(configuration.PrinterUri);
-        var httpUri = new UriBuilder(printerUri)
+
+        using var pdf = File.OpenRead(source);
+        var pageCount = Conversion.GetPageCount(pdf);
+        var pages = ParsePageRange(job.Options.PageRange, pageCount);
+        pdf.Position = 0;
+
+        using var document = new PrintDocument();
+        document.DocumentName = job.OriginalFilename;
+        document.PrinterSettings.PrinterName = configuration.PrinterName;
+        if (!document.PrinterSettings.IsValid)
+            throw new InvalidOperationException($"The Windows printer queue '{configuration.PrinterName}' is not installed or available to the print service. Install the HP printer on the NUC so it prints correctly there, then try again.");
+
+        ConfigurePrinter(document, job);
+        var pagePosition = 0;
+        document.PrintPage += (_, args) =>
         {
-            Scheme = printerUri.Scheme == "ipps" ? "https" : "http",
-            Port = printerUri.IsDefaultPort ? (printerUri.Scheme == "ipps" ? 443 : 631) : printerUri.Port,
-        }.Uri;
-        var scaledPath = Path.Combine(Path.GetTempPath(), $"elevate-print-{Guid.NewGuid():N}.pdf");
-        try
-        {
-            var fit = PdfPageScaler.CreatePrintableCopy(source, scaledPath, job.Options.PaperSize, job.Options.Orientation);
-            logger.LogInformation("Prepared {Filename}: {Pages} PDF page(s), fitted to {Paper} with a {Margin:F2}-inch border ({Scale:P1} scale); printer scaling is also set to fit", job.OriginalFilename, fit.Pages, job.Options.PaperSize, fit.MarginInches, fit.SmallestScale);
-            var pdf = await File.ReadAllBytesAsync(scaledPath, cancellationToken);
-            var requestId = Random.Shared.Next(1, int.MaxValue);
-            using var content = new ByteArrayContent(BuildIppJob(printerUri, job, requestId, pdf));
-            content.Headers.ContentType = new MediaTypeHeaderValue("application/ipp");
-            using var response = await http.PostAsync(httpUri, content, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            var ippReply = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-            if (ippReply.Length < 8) throw new InvalidOperationException("The HP printer returned an incomplete IPP response.");
-            var status = BinaryPrimitives.ReadUInt16BigEndian(ippReply.AsSpan(2, 2));
-            if (status >= 0x0100) throw new InvalidOperationException($"The HP printer rejected the job (IPP status 0x{status:X4}).");
-            logger.LogInformation("The HP printer accepted {Filename} directly over IPP", job.OriginalFilename);
-            return null;
-        }
-        finally
-        {
-            try { File.Delete(scaledPath); } catch { /* best-effort cleanup */ }
-        }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (pagePosition >= pages.Count)
+            {
+                args.HasMorePages = false;
+                return;
+            }
+
+            var pageIndex = pages[pagePosition++];
+            using var bitmap = Conversion.ToImage(pdf, leaveOpen: true, page: pageIndex,
+                options: new RenderOptions(Dpi: RenderDpi, WithAnnotations: true, WithFormFill: true));
+            using var image = ToBitmap(bitmap);
+
+            args.Graphics.PageUnit = GraphicsUnit.Display;
+            args.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            args.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            args.Graphics.SmoothingMode = SmoothingMode.HighQuality;
+
+            // Keep the full rendered page inside the driver's margin bounds. Never crop or stretch it.
+            var bounds = args.MarginBounds;
+            var factor = Math.Min((float)bounds.Width / image.Width, (float)bounds.Height / image.Height);
+            var width = Math.Max(1, (int)Math.Floor(image.Width * factor));
+            var height = Math.Max(1, (int)Math.Floor(image.Height * factor));
+            var destination = new Rectangle(
+                bounds.Left + (bounds.Width - width) / 2,
+                bounds.Top + (bounds.Height - height) / 2,
+                width,
+                height);
+            args.Graphics.DrawImage(image, destination);
+            args.HasMorePages = pagePosition < pages.Count;
+
+            logger.LogInformation("Rendered PDF page {Page} of {PageCount} at {Dpi} DPI and fitted it inside the Windows printer's printable area", pageIndex + 1, pageCount, RenderDpi);
+        };
+
+        logger.LogInformation("Submitting {Filename} through Windows printer queue {Printer}; paper {Paper}, orientation {Orientation}, copies {Copies}, color {Color}, duplex {Duplex}",
+            job.OriginalFilename, configuration.PrinterName, job.Options.PaperSize, job.Options.Orientation,
+            job.Options.Copies, job.Options.Color, job.Options.Duplex);
+        document.Print();
+        return Task.FromResult<int?>(pages.Count);
     }
 
-    private static byte[] BuildIppJob(Uri printerUri, PrintJob job, int requestId, byte[] document)
+    private static Bitmap ToBitmap(SKBitmap bitmap)
     {
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100)
+            ?? throw new InvalidOperationException("The PDF page could not be prepared for Windows printing.");
         using var stream = new MemoryStream();
-        stream.Write([2, 0]); WriteUInt16(stream, 0x0002); WriteInt32(stream, requestId);
-        stream.WriteByte(0x01);
-        AddText(stream, 0x47, "attributes-charset", "utf-8");
-        AddText(stream, 0x48, "attributes-natural-language", "en");
-        AddText(stream, 0x45, "printer-uri", printerUri.ToString());
-        AddText(stream, 0x42, "requesting-user-name", job.UserId);
-        AddText(stream, 0x42, "job-name", job.OriginalFilename);
-        AddText(stream, 0x49, "document-format", "application/pdf");
-        stream.WriteByte(0x02);
-        AddInteger(stream, "copies", Math.Clamp(job.Options.Copies, 1, 50));
-        AddText(stream, 0x44, "sides", job.Options.Duplex switch { "long-edge" => "two-sided-long-edge", "short-edge" => "two-sided-short-edge", _ => "one-sided" });
-        AddText(stream, 0x44, "print-color-mode", job.Options.Color == "grayscale" ? "monochrome" : "color");
-        AddText(stream, 0x44, "media", MediaName(job.Options.PaperSize));
-        AddInteger(stream, "orientation-requested", job.Options.Orientation == "landscape" ? 4 : 3, 0x23);
-        AddText(stream, 0x44, "print-scaling", "fit");
-        AddText(stream, 0x44, "multiple-document-handling", job.Options.Collate ? "separate-documents-collated-copies" : "separate-documents-uncollated-copies");
-        stream.WriteByte(0x03);
-        stream.Write(document);
-        return stream.ToArray();
+        encoded.SaveTo(stream);
+        stream.Position = 0;
+        using var decoded = new Bitmap(stream);
+        return new Bitmap(decoded);
     }
 
-    private static string MediaName(string value) => value switch
+    private static void ConfigurePrinter(PrintDocument document, PrintJob job)
     {
-        "legal" => "na_legal_8.5x14in",
-        "a4" => "iso_a4_210x297mm",
-        _ => "na_letter_8.5x11in",
-    };
+        var settings = document.PrinterSettings;
+        settings.Copies = (short)Math.Clamp(job.Options.Copies, 1, short.MaxValue);
+        settings.Collate = job.Options.Collate;
+        settings.Duplex = job.Options.Duplex.ToLowerInvariant() switch
+        {
+            "long-edge" => Duplex.Vertical,
+            "short-edge" => Duplex.Horizontal,
+            _ => Duplex.Simplex,
+        };
 
-    private static void AddText(Stream stream, byte tag, string name, string value) => AddAttribute(stream, tag, name, Encoding.UTF8.GetBytes(value));
-    private static void AddInteger(Stream stream, string name, int value, byte tag = 0x21)
-    {
-        var bytes = new byte[4]; BinaryPrimitives.WriteInt32BigEndian(bytes, value); AddAttribute(stream, tag, name, bytes);
+        document.DefaultPageSettings.Color = !job.Options.Color.Equals("grayscale", StringComparison.OrdinalIgnoreCase);
+        document.DefaultPageSettings.Landscape = job.Options.Orientation.Equals("landscape", StringComparison.OrdinalIgnoreCase);
+        document.DefaultPageSettings.Margins = new Margins(50, 50, 50, 50);
+
+        var expectedKind = job.Options.PaperSize.ToLowerInvariant() switch
+        {
+            "legal" => PaperKind.Legal,
+            "a4" => PaperKind.A4,
+            _ => PaperKind.Letter,
+        };
+        var paper = settings.PaperSizes.Cast<PaperSize>().FirstOrDefault(size => size.Kind == expectedKind);
+        if (paper is null)
+            throw new InvalidOperationException($"The Windows printer queue '{settings.PrinterName}' does not offer {job.Options.PaperSize} paper.");
+        document.DefaultPageSettings.PaperSize = paper;
+
+        if (!string.IsNullOrWhiteSpace(job.Options.InputTray) && !job.Options.InputTray.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            var source = settings.PaperSources.Cast<PaperSource>().FirstOrDefault(item =>
+                item.SourceName.Contains(job.Options.InputTray, StringComparison.OrdinalIgnoreCase));
+            if (source is not null) document.DefaultPageSettings.PaperSource = source;
+        }
     }
-    private static void AddAttribute(Stream stream, byte tag, string name, byte[] value)
+
+    private static List<int> ParsePageRange(string? value, int pageCount)
     {
-        stream.WriteByte(tag); var key = Encoding.UTF8.GetBytes(name); WriteUInt16(stream, (ushort)key.Length); stream.Write(key); WriteUInt16(stream, (ushort)value.Length); stream.Write(value);
+        if (string.IsNullOrWhiteSpace(value)) return Enumerable.Range(0, pageCount).ToList();
+
+        var result = new SortedSet<int>();
+        foreach (var part in value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var ends = part.Split('-', StringSplitOptions.TrimEntries);
+            if (!int.TryParse(ends[0], out var start) || start < 1 || start > pageCount ||
+                (ends.Length > 2) || (ends.Length == 2 && (!int.TryParse(ends[1], out var end) || end < start || end > pageCount)))
+                throw new InvalidOperationException($"The requested page range '{value}' is invalid for a {pageCount}-page document.");
+            var last = ends.Length == 1 ? start : int.Parse(ends[1]);
+            for (var page = start; page <= last; page++) result.Add(page - 1);
+        }
+        if (result.Count == 0) throw new InvalidOperationException("Select at least one page to print.");
+        return result.ToList();
     }
-    private static void WriteUInt16(Stream stream, ushort value) { Span<byte> bytes = stackalloc byte[2]; BinaryPrimitives.WriteUInt16BigEndian(bytes, value); stream.Write(bytes); }
-    private static void WriteInt32(Stream stream, int value) { Span<byte> bytes = stackalloc byte[4]; BinaryPrimitives.WriteInt32BigEndian(bytes, value); stream.Write(bytes); }
 }

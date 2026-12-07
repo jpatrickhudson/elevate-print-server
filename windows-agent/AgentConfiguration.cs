@@ -5,7 +5,8 @@ namespace Elevate.PrintAgent;
 public sealed record AgentConfiguration(
     string ApiUrl,
     string AgentToken,
-    string PrinterUri)
+    string PrinterUri,
+    string PrinterName = "HP Color LaserJet Enterprise 5700")
 {
     public static AgentConfiguration Load()
     {
@@ -26,6 +27,7 @@ public sealed record AgentConfiguration(
         Require(configuration.AgentToken, nameof(AgentToken));
         if (!Uri.TryCreate(configuration.PrinterUri, UriKind.Absolute, out var printerUri) || (printerUri.Scheme != "ipp" && printerUri.Scheme != "ipps"))
             throw new InvalidOperationException("PrinterUri must be an ipp:// or ipps:// printer address.");
+        Require(configuration.PrinterName, nameof(PrinterName));
         return configuration with { ApiUrl = configuration.ApiUrl.TrimEnd('/') };
     }
 
