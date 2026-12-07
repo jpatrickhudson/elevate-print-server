@@ -58,7 +58,7 @@ public sealed class MainForm : Form
         jobActions.Controls.Add(refresh); jobActions.Controls.Add(reprint); jobsPage.Controls.Add(_jobs); jobsPage.Controls.Add(jobActions);
         var settings = NewPage();
         settings.Controls.Add(new Label { Text = "Printer defaults", Font = new Font(Font, FontStyle.Bold), AutoSize = true });
-        settings.Controls.Add(new Label { Text = "These become the starting values in the Windows print dialog. You can still change them for each print. Saving asks Windows to update the printer defaults.", Width = 800, Height = 44 });
+        settings.Controls.Add(new Label { Text = "Paper, color, and duplex set Windows printer defaults. Copies are saved here for reprints. You can still change settings for each print in its normal system dialog. Saving defaults asks Windows for administrator approval.", Width = 800, Height = 56 });
         AddField(settings, "Paper", _paper); AddField(settings, "Color", _color); AddField(settings, "Sides", _duplex); AddField(settings, "Copies", _copies);
         var saveDefaults = new Button { Text = "Save printer defaults", AutoSize = true }; saveDefaults.Click += (_, _) => SavePrinterDefaults(); settings.Controls.Add(saveDefaults);
         tabs.TabPages.Add(new TabPage("Overview") { Controls = { overview } });
@@ -202,7 +202,7 @@ public sealed class MainForm : Form
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not open Windows printer settings.");
             process.WaitForExit();
             if (process.ExitCode != 0) throw new InvalidOperationException("Windows could not update printer defaults. The saved settings are still used when you reprint from this app.");
-            _status.Text = "Defaults saved for the Windows print dialog and reprints.";
+            _status.Text = "Windows paper, color, and duplex defaults saved. Reprints will use your selected copy count.";
         }
         catch (Exception ex) { _status.Text = ex.Message; }
     }
