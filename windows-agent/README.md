@@ -19,7 +19,7 @@ Run PowerShell as Administrator:
   -PrinterUri 'ipp://192.168.50.2/ipp/print'
 ```
 
-`PrinterUri` remains in the installer command for compatibility with earlier packages; printing now goes through the Windows queue. If Windows uses a different queue name, add `-PrinterName 'name shown in Settings'`. The installer prompts for the Worker token without echoing it, writes configuration to `%ProgramData%\ElevatePrintAgent\agent.json`, restricts access to Local System and local Administrators, and registers the service to start automatically with restart recovery after failures.
+`PrinterUri` remains in the installer command for compatibility with earlier packages; printing now goes through the Windows queue. If Windows uses a different queue name, add `-PrinterName 'name shown in Settings'`. When updating an existing install, the installer reuses its saved Worker token, so it does not need to be pasted again. The configuration stays in `%ProgramData%\ElevatePrintAgent\agent.json`, readable only by Local System and local Administrators. The service starts automatically with restart recovery after failures.
 
 ## Supported settings
 
