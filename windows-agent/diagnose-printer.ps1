@@ -36,7 +36,8 @@ function Convert-IppValue([byte]$Tag, [byte[]]$Value) {
 }
 
 $stream = [System.IO.MemoryStream]::new()
-Write-IppUInt16 $stream 2 # IPP 2.0
+$stream.WriteByte(2) # IPP version major (one byte)
+$stream.WriteByte(0) # IPP version minor (one byte)
 Write-IppUInt16 $stream 0x000B # Get-Printer-Attributes
 Write-IppUInt16 $stream 0
 Write-IppUInt16 $stream 1 # request ID
