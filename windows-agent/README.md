@@ -23,6 +23,6 @@ Run PowerShell as Administrator:
 
 ## Supported settings
 
-The agent renders PDF pages at 300 DPI and fits the full page, without stretching or cropping, inside a half-inch margin on the selected paper. It passes paper size, orientation, copies, color, duplex, and page range to the installed Windows printer queue. Event Viewer > Windows Logs > Application records queue submission and rendering details. A successful queue submission means Windows accepted the job; confirm the paper physically printed at the device.
+The agent renders PDF pages at 300 DPI and fits the full page, without stretching, inside the printer driver's reported printable area. It passes paper size, orientation, copies, color, duplex, and page range to the installed Windows printer queue. Event Viewer > Windows Logs > Application records queue submission and the page and printable-area dimensions. A successful queue submission means Windows accepted the job; confirm the paper physically printed at the device.
 
 The agent deletes its local temporary file after each attempt. Cloud print files remain available for reprints for up to 30 days, after which scheduled cleanup removes them.
