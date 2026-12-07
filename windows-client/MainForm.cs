@@ -66,6 +66,10 @@ public sealed class MainForm : Form
         tabs.TabPages.Add(new TabPage("Printer Settings") { Controls = { settings } });
         tabs.TabPages.Add(new TabPage("Account") { Controls = { account } });
         Controls.Add(tabs);
+        var trayMenu = new ContextMenuStrip();
+        trayMenu.Items.Add("Open Print Client", null, (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); });
+        trayMenu.Items.Add("Quit", null, (_, _) => Application.Exit());
+        _tray.ContextMenuStrip = trayMenu;
         _tray.DoubleClick += (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
         Load += (_, _) => { LoadPrinterDefaults(); TryResumeSession(); };
         FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); _tray.BalloonTipTitle = "Elevate Print Client"; _tray.BalloonTipText = "Print queue stays available in the system print dialog."; _tray.ShowBalloonTip(2000); } };
