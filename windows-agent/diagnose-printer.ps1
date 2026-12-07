@@ -3,6 +3,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Net.Http
 
 function Write-IppUInt16([System.IO.Stream]$Stream, [int]$Value) {
     $Stream.WriteByte([byte](($Value -shr 8) -band 255))
