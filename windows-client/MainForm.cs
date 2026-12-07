@@ -46,8 +46,6 @@ public sealed class MainForm : Form
         var buttons = new FlowLayoutPanel { AutoSize = true };
         var signIn = new Button { Text = "Sign in", AutoSize = true };
         var register = new Button { Text = "Create account", AutoSize = true };
-        signIn.Click += async (_, _) => await SignInAsync();
-        register.Click += async (_, _) => await RegisterAsync();
         _install.Click += async (_, _) => await InstallPrinterAsync();
         signIn.Click += async (_, _) => await SignInAsync(); register.Click += async (_, _) => await RegisterAsync();
         buttons.Controls.Add(signIn); buttons.Controls.Add(register); account.Controls.Add(buttons);
