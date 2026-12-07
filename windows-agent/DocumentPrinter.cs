@@ -24,7 +24,54 @@ public sealed class DocumentPrinter(
         if (pdf.Length == 0)
             throw new InvalidOperationException("The print job contains an empty PDF.");
 
-        var ippHeader = BuildPrintJobHeader(printerUri, job);
+        logger.LogInformation(
+            "Sending original PDF {Filename} ({Bytes} bytes) to printer at {PrinterUri} using native IPP",
+            job.OriginalFilename, pdf.Length, configuration.PrinterUri);
+
+        var result = await SendPrintJobAsync(endpoint, printerUri, job, pdf, 2, 0, true, 1, cancellationToken);
+        EnsureHttpSuccess(result);
+        var ippStatus = ReadIppStatus(result.Body);
+        var firstFailure = ippStatus >= 0x0100 ? DescribeIppFailure(result.Body, ippStatus) : null;
+
+        // If the printer rejects the full settings request as malformed, retry once using
+        // only required operation attributes and the printer's defaults.
+        // A 0x0400 response means the first request was rejected, so it was not queued.
+        if (ippStatus == 0x0400)
+        {
+            logger.LogWarning(
+                "Printer rejected the full IPP 1.1 request for job {JobId}; retrying native PDF with IPP 2.0 and printer defaults",
+                job.Id);
+            result = await SendPrintJobAsync(endpoint, printerUri, job, pdf, 2, 0, false, 2, cancellationToken);
+            EnsureHttpSuccess(result);
+            ippStatus = ReadIppStatus(result.Body);
+            if (ippStatus < 0x0100)
+                logger.LogWarning("Printer accepted job {JobId} with its default print settings after rejecting requested settings", job.Id);
+        }
+
+        if (ippStatus >= 0x0100)
+        {
+            var detail = DescribeIppFailure(result.Body, ippStatus);
+            if (firstFailure is not null)
+                detail = $"{firstFailure} The retry using the printer's default settings also failed: {detail}";
+            throw new InvalidOperationException(detail);
+        }
+
+        logger.LogInformation("Printer accepted PDF job {JobId}; IPP status is 0x{IppStatus:X4}", job.Id, ippStatus);
+        return null;
+    }
+
+    private async Task<PrintResponse> SendPrintJobAsync(
+        Uri endpoint,
+        Uri printerUri,
+        PrintJob job,
+        byte[] pdf,
+        int versionMajor,
+        int versionMinor,
+        bool includePrintOptions,
+        uint requestId,
+        CancellationToken cancellationToken)
+    {
+        var ippHeader = BuildPrintJobHeader(printerUri, job, versionMajor, versionMinor, includePrintOptions, requestId);
         var requestBody = new byte[checked(ippHeader.Length + pdf.Length)];
         Buffer.BlockCopy(ippHeader, 0, requestBody, 0, ippHeader.Length);
         Buffer.BlockCopy(pdf, 0, requestBody, ippHeader.Length, pdf.Length);
@@ -34,26 +81,114 @@ public sealed class DocumentPrinter(
             Content = new ByteArrayContent(requestBody),
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/ipp");
-
-        logger.LogInformation(
-            "Sending original PDF {Filename} ({Bytes} bytes) to printer at {PrinterUri} using native IPP",
-            job.OriginalFilename, pdf.Length, configuration.PrinterUri);
-
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        var responseBody = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"The printer returned HTTP {(int)response.StatusCode} ({response.ReasonPhrase}) for the IPP print request.");
-
-        if (responseBody.Length < 8)
-            throw new InvalidOperationException("The printer accepted the HTTP request but returned an incomplete IPP response.");
-
-        var ippStatus = BinaryPrimitives.ReadUInt16BigEndian(responseBody.AsSpan(2, 2));
-        if (ippStatus >= 0x0100)
-            throw new InvalidOperationException($"The printer rejected the IPP print request (status 0x{ippStatus:X4}). Check its supported print settings and IPP address.");
-
-        logger.LogInformation("Printer accepted PDF job {JobId}; IPP status is 0x{IppStatus:X4}", job.Id, ippStatus);
-        return null;
+        return new PrintResponse(
+            (int)response.StatusCode,
+            response.ReasonPhrase ?? "",
+            await response.Content.ReadAsByteArrayAsync(cancellationToken));
     }
+
+    private static void EnsureHttpSuccess(PrintResponse response)
+    {
+        if (response.HttpStatusCode is < 200 or >= 300)
+        {
+            var detail = Encoding.UTF8.GetString(response.Body).Trim();
+            if (detail.Length > 300) detail = detail[..300];
+            throw new InvalidOperationException(
+                $"The printer returned HTTP {response.HttpStatusCode} ({response.ReasonPhrase}) for IPP. {detail}".Trim());
+        }
+    }
+
+    private static ushort ReadIppStatus(byte[] responseBody)
+    {
+        if (responseBody.Length < 8)
+            throw new InvalidOperationException("The printer returned an incomplete IPP response.");
+        return BinaryPrimitives.ReadUInt16BigEndian(responseBody.AsSpan(2, 2));
+    }
+
+    private static string DescribeIppFailure(byte[] responseBody, ushort status)
+    {
+        var description = status switch
+        {
+            0x0400 => "client-error-bad-request (the printer could not parse the IPP request syntax)",
+            0x0401 => "client-error-forbidden",
+            0x0402 => "client-error-not-authenticated",
+            0x0404 => "client-error-not-found",
+            0x0405 => "client-error-not-possible",
+            0x040B => "client-error-attributes-or-values-not-supported",
+            0x0503 => "server-error-version-not-supported",
+            _ => "printer error",
+        };
+        var details = ReadIppErrorDetails(responseBody);
+        return $"The printer rejected the IPP print request: {description} (0x{status:X4}).{details}";
+    }
+
+    private static string ReadIppErrorDetails(byte[] responseBody)
+    {
+        var cursor = 8;
+        byte group = 0;
+        string? previousName = null;
+        string? statusMessage = null;
+        var unsupported = new List<string>();
+
+        while (cursor < responseBody.Length)
+        {
+            var tag = responseBody[cursor++];
+            if (tag == 0x03) break;
+            if (tag <= 0x0f)
+            {
+                group = tag;
+                previousName = null;
+                continue;
+            }
+
+            if (!TryReadIppField(responseBody, ref cursor, out var name, out var value)) break;
+            if (name.Length > 0) previousName = name;
+            if (previousName is null) continue;
+
+            var valueText = DecodeIppValue(tag, value);
+            if (group == 0x01 && previousName == "status-message" && !string.IsNullOrWhiteSpace(valueText))
+                statusMessage = valueText;
+            if (group == 0x05)
+                unsupported.Add(valueText.Length == 0 ? previousName : $"{previousName}={valueText}");
+        }
+
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(statusMessage)) parts.Add($"Printer message: {statusMessage}");
+        if (unsupported.Count > 0) parts.Add($"Unsupported attributes: {string.Join(", ", unsupported.Distinct().Take(12))}");
+        return parts.Count == 0 ? "" : " " + string.Join(". ", parts) + ".";
+    }
+
+    private static bool TryReadIppField(byte[] data, ref int cursor, out string name, out byte[] value)
+    {
+        name = "";
+        value = [];
+        if (cursor + 2 > data.Length) return false;
+        var nameLength = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(cursor, 2));
+        cursor += 2;
+        if (cursor + nameLength + 2 > data.Length) return false;
+        name = Encoding.UTF8.GetString(data, cursor, nameLength);
+        cursor += nameLength;
+        var valueLength = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(cursor, 2));
+        cursor += 2;
+        if (cursor + valueLength > data.Length) return false;
+        value = data.AsSpan(cursor, valueLength).ToArray();
+        cursor += valueLength;
+        return true;
+    }
+
+    private static string DecodeIppValue(byte tag, byte[] value)
+    {
+        if ((tag == 0x21 || tag == 0x23) && value.Length == 4)
+            return BinaryPrimitives.ReadInt32BigEndian(value).ToString();
+        if (tag == 0x22 && value.Length == 1)
+            return value[0] == 0 ? "false" : "true";
+        if (tag is 0x33 or 0x34 && value.Length == 8)
+            return $"{BinaryPrimitives.ReadInt32BigEndian(value)}-{BinaryPrimitives.ReadInt32BigEndian(value.AsSpan(4))}";
+        return Encoding.UTF8.GetString(value).Trim('\0', ' ', '\r', '\n');
+    }
+
+    private sealed record PrintResponse(int HttpStatusCode, string ReasonPhrase, byte[] Body);
 
     private static Uri ToHttpEndpoint(Uri printerUri)
     {
@@ -65,15 +200,14 @@ public sealed class DocumentPrinter(
         }.Uri;
     }
 
-    private static byte[] BuildPrintJobHeader(Uri printerUri, PrintJob job)
+    private static byte[] BuildPrintJobHeader(Uri printerUri, PrintJob job, int versionMajor, int versionMinor, bool includePrintOptions, uint requestId)
     {
         using var stream = new MemoryStream();
 
-        // IPP/1.1 header: version, Print-Job operation, request ID.
-        WriteUInt16(stream, 1);
-        WriteUInt16(stream, 1);
+        WriteUInt16(stream, versionMajor);
+        WriteUInt16(stream, versionMinor);
         WriteUInt16(stream, 0x0002);
-        WriteUInt32(stream, 1);
+        WriteUInt32(stream, requestId);
         stream.WriteByte(0x01); // operation-attributes-tag
 
         WriteTextAttribute(stream, 0x47, "attributes-charset", "utf-8");
@@ -83,27 +217,30 @@ public sealed class DocumentPrinter(
         WriteTextAttribute(stream, 0x42, "job-name", SafeJobName(job.OriginalFilename));
         WriteTextAttribute(stream, 0x49, "document-format", "application/pdf");
 
-        stream.WriteByte(0x02); // job-attributes-tag
-        WriteIntegerAttribute(stream, "copies", Math.Clamp(job.Options.Copies, 1, 999));
-        WriteKeywordAttribute(stream, "media", MediaKeyword(job.Options.PaperSize));
-        WriteKeywordAttribute(stream, "sides", job.Options.Duplex.ToLowerInvariant() switch
+        if (includePrintOptions)
         {
-            "long-edge" => "two-sided-long-edge",
-            "short-edge" => "two-sided-short-edge",
-            _ => "one-sided",
-        });
-        WriteKeywordAttribute(stream, "print-color-mode", job.Options.Color.Equals("grayscale", StringComparison.OrdinalIgnoreCase) ? "monochrome" : "color");
-        WriteEnumAttribute(stream, "orientation-requested", job.Options.Orientation.Equals("landscape", StringComparison.OrdinalIgnoreCase) ? 4 : 3);
-        WriteKeywordAttribute(stream, "multiple-document-handling", job.Options.Collate
-            ? "separate-documents-collated-copies"
-            : "separate-documents-uncollated-copies");
+            stream.WriteByte(0x02); // job-attributes-tag
+            WriteIntegerAttribute(stream, "copies", Math.Clamp(job.Options.Copies, 1, 999));
+            WriteKeywordAttribute(stream, "media", MediaKeyword(job.Options.PaperSize));
+            WriteKeywordAttribute(stream, "sides", job.Options.Duplex.ToLowerInvariant() switch
+            {
+                "long-edge" => "two-sided-long-edge",
+                "short-edge" => "two-sided-short-edge",
+                _ => "one-sided",
+            });
+            WriteKeywordAttribute(stream, "print-color-mode", job.Options.Color.Equals("grayscale", StringComparison.OrdinalIgnoreCase) ? "monochrome" : "color");
+            WriteEnumAttribute(stream, "orientation-requested", job.Options.Orientation.Equals("landscape", StringComparison.OrdinalIgnoreCase) ? 4 : 3);
+            WriteKeywordAttribute(stream, "multiple-document-handling", job.Options.Collate
+                ? "separate-documents-collated-copies"
+                : "separate-documents-uncollated-copies");
 
-        var ranges = ParsePageRanges(job.Options.PageRange);
-        if (ranges.Count > 0)
-            WriteRangeAttribute(stream, "page-ranges", ranges);
+            var ranges = ParsePageRanges(job.Options.PageRange);
+            if (ranges.Count > 0)
+                WriteRangeAttribute(stream, "page-ranges", ranges);
 
-        if (!string.IsNullOrWhiteSpace(job.Options.InputTray) && !job.Options.InputTray.Equals("auto", StringComparison.OrdinalIgnoreCase))
-            WriteKeywordAttribute(stream, "media-source", NormalizeKeyword(job.Options.InputTray));
+            if (!string.IsNullOrWhiteSpace(job.Options.InputTray) && !job.Options.InputTray.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                WriteKeywordAttribute(stream, "media-source", NormalizeKeyword(job.Options.InputTray));
+        }
 
         stream.WriteByte(0x03); // end-of-attributes-tag; the PDF begins immediately after this byte.
         return stream.ToArray();
