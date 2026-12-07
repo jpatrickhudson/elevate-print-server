@@ -48,7 +48,7 @@ public sealed class MainForm : Form
         var register = new Button { Text = "Create account", AutoSize = true };
         signIn.Click += async (_, _) => await SignInAsync();
         register.Click += async (_, _) => await RegisterAsync();
-        _install.Click += (_, _) => InstallPrinter();
+        _install.Click += async (_, _) => await InstallPrinterAsync();
         signIn.Click += async (_, _) => await SignInAsync(); register.Click += async (_, _) => await RegisterAsync();
         buttons.Controls.Add(signIn); buttons.Controls.Add(register); account.Controls.Add(buttons);
         var jobsPage = NewPage();
@@ -101,7 +101,15 @@ public sealed class MainForm : Form
             _token = result.Token;
             SaveToken(result.Token);
             _install.Enabled = true;
-            _status.Text = $"Signed in as {result.User.Name}. Choose Add HP 5700 to install the system printer queue.";
+            try
+            {
+                StartGateway();
+                _status.Text = $"Signed in as {result.User.Name}. Choose Add HP 5700 to install the system printer queue.";
+            }
+            catch (Exception gatewayError)
+            {
+                _status.Text = $"Signed in, but the local print service could not start: {gatewayError.Message}";
+            }
             await RefreshJobsAsync();
         }
         catch (Exception ex) { _status.Text = ex.Message; }
@@ -207,16 +215,19 @@ public sealed class MainForm : Form
         catch (Exception ex) { _status.Text = ex.Message; }
     }
 
-    private void InstallPrinter()
+    private async Task InstallPrinterAsync()
     {
         if (_token is null) return;
+        _install.Enabled = false;
+        _status.Text = "Starting the local print service, then adding the Windows printer queue…";
         try
         {
-            var queue = new PrinterInstaller().Install();
             StartGateway();
+            var queue = await Task.Run(() => new PrinterInstaller().Install());
             _status.Text = queue;
         }
-        catch (Exception ex) { _status.Text = ex.Message; }
+        catch (Exception ex) { _status.Text = $"Could not add the printer: {ex.Message}"; }
+        finally { _install.Enabled = _token is not null; }
     }
 
     private void StartGateway()
@@ -230,9 +241,15 @@ public sealed class MainForm : Form
         try
         {
             _token = LoadToken();
-            if (_token is not null) { StartGateway(); _install.Enabled = true; _status.Text = "Signed in. Printer queue is ready."; _ = RefreshJobsAsync(); }
+            if (_token is not null)
+            {
+                _install.Enabled = true;
+                StartGateway();
+                _status.Text = "Signed in. Local print service is running; the printer queue can be added.";
+                _ = RefreshJobsAsync();
+            }
         }
-        catch { _status.Text = "Sign in to enable printing."; }
+        catch (Exception ex) { _status.Text = $"Sign in is saved, but the local print service could not start: {ex.Message}"; }
     }
 
     private static string TokenPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ElevatePrintClient", "session.bin");
