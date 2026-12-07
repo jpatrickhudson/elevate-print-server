@@ -32,7 +32,11 @@ public sealed class PrintApiClient(HttpClient http, AgentConfiguration configura
     public async Task ReportAsync(string jobId, JobStatusUpdate update, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(HttpMethod.Post, $"/api/print/agent/jobs/{Uri.EscapeDataString(jobId)}/status");
-        request.Content = JsonContent.Create(update);
+        // The Worker treats a null errorMessage the same as an invalid value.
+        // Omit it for successful jobs instead of serializing "errorMessage": null.
+        request.Content = update.ErrorMessage is null
+            ? JsonContent.Create(new { update.Status })
+            : JsonContent.Create(update);
         using var response = await http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
     }
