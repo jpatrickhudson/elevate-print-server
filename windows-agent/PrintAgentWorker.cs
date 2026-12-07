@@ -48,8 +48,8 @@ public sealed class PrintAgentWorker(
         try
         {
             await api.DownloadAsync(job.Id, source, cancellationToken);
-            var pages = await printer.PrintAsync(source, job, cancellationToken);
-            logger.LogInformation("Job {JobId} was submitted to the printer queue ({Pages} pages)", job.Id, pages);
+            await printer.PrintAsync(source, job, cancellationToken);
+            logger.LogInformation("Job {JobId} was accepted by the printer over IPP", job.Id);
             await api.ReportAsync(job.Id, new JobStatusUpdate("submitted"), cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

@@ -64,7 +64,7 @@ if (Get-Service $serviceName -ErrorAction SilentlyContinue) {
 
 sc.exe create $serviceName binPath= "`"$installDirectory\Elevate.PrintAgent.exe`"" start= auto DisplayName= "Elevate Print Agent" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not create the print agent service." }
-sc.exe description $serviceName "Receives authenticated print jobs from Elevate and prints them through the installed Windows printer queue." | Out-Null
+sc.exe description $serviceName "Receives authenticated print jobs from Elevate and submits original PDFs to the configured printer over IPP." | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not set the print agent service description." }
 sc.exe failure $serviceName reset= 86400 actions= restart/5000/restart/30000/restart/60000 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not configure automatic service recovery." }

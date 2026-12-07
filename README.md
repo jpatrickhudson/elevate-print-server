@@ -5,7 +5,7 @@ Custom, separately maintained printing software for the office HP Color LaserJet
 ## Components
 
 - [`print-server-app/`](print-server-app/) — standalone Cloudflare API, authentication, job queue, and print-history API.
-- [`windows-agent/`](windows-agent/) — Windows background service on the NUC; renders PDFs and submits them to the installed HP Windows printer queue.
+- [`windows-agent/`](windows-agent/) — Windows background service on the NUC; forwards original PDFs directly to the HP printer over IPP.
 - [`windows-client/`](windows-client/) — Windows tray app with a loopback IPP listener and system printer queue.
 - [`mac-client/`](mac-client/) — Mac sign-in app, loopback IPP gateway, CUPS queue, and printer installer.
 - `elevate-integration/` — separate agency app connector; optional and not used for Print Server login.
@@ -14,9 +14,9 @@ Custom, separately maintained printing software for the office HP Color LaserJet
 
 The API, Mac client, Windows client, NUC agent, and agency dashboard connector are separate components. The native workstation apps include account access, print-job history, reprinting, and printer defaults. Staff still choose the installed queue from the normal system print dialog. Windows builds run in GitHub Actions; Mac builds run on macOS. A real office print test is still required before staff rollout. There is no web print portal and no Ubuntu distribution.
 
-The clients install a loopback-only IPP queue so the printer appears in each operating system's print dialog. Each client signs in with a local Print Server username and password. The NUC runs one self-contained Windows service that polls the cloud queue and prints through the installed HP Windows printer queue.
+The clients install a loopback-only IPP queue so the printer appears in each operating system's print dialog. Each client signs in with a local Print Server username and password. The NUC runs one self-contained Windows service that polls the cloud queue and forwards the original PDF directly to the printer's IPP service. The NUC does not need a Windows printer queue or third-party PDF converter.
 
-The Print Server and agency app remain separately deployed and separately maintained. The agency dashboard can read recent job records through a server-side API token; staff login remains local to the Print Server. The NUC reports that Windows accepted a job into the HP queue, which does not confirm that paper physically exited the printer.
+The Print Server and agency app remain separately deployed and separately maintained. The agency dashboard can read recent job records through a server-side API token; staff login remains local to the Print Server. The NUC reports when the printer accepts a job over IPP; confirm that paper physically exited the printer.
 
 ## Test deployment setup
 
@@ -26,4 +26,4 @@ Desktop packages are built by **Build desktop print clients** in GitHub Actions.
 
 See [`TEST-DEPLOYMENT.md`](TEST-DEPLOYMENT.md) for the NUC and workstation installation steps.
 
-Install one program per machine: the Print Agent service on the NUC, and the Print Client on each Windows PC or Mac. The NUC needs the HP printer installed in Windows and uses the same queue and driver as a direct print from the NUC; the agent bundles its PDF renderer. Follow [`windows-agent/README.md`](windows-agent/README.md) and [`TEST-DEPLOYMENT.md`](TEST-DEPLOYMENT.md). The dashboard connector is source-only in [`elevate-integration/`](elevate-integration/README.md); the separate agency app needs its own release.
+Install one program per machine: the Print Agent service on the NUC, and the Print Client on each Windows PC or Mac. The agent uses the configured printer IPP address and sends the original PDF directly, with no additional print or PDF software on the NUC. Follow [`windows-agent/README.md`](windows-agent/README.md) and [`TEST-DEPLOYMENT.md`](TEST-DEPLOYMENT.md). The dashboard connector is source-only in [`elevate-integration/`](elevate-integration/README.md); the separate agency app needs its own release.
