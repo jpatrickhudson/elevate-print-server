@@ -204,8 +204,11 @@ public sealed class DocumentPrinter(
     {
         using var stream = new MemoryStream();
 
-        WriteUInt16(stream, versionMajor);
-        WriteUInt16(stream, versionMinor);
+        // IPP's version-number is two single-byte fields (major, then minor),
+        // not two 16-bit integers. Writing each as a short shifts every field
+        // that follows and causes printers to reject Print-Job as malformed.
+        stream.WriteByte(checked((byte)versionMajor));
+        stream.WriteByte(checked((byte)versionMinor));
         WriteUInt16(stream, 0x0002);
         WriteUInt32(stream, requestId);
         stream.WriteByte(0x01); // operation-attributes-tag
