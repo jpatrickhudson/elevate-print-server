@@ -50,7 +50,7 @@ On each Mac running macOS 13 or later:
 
 ## 5. Send a test job
 
-From an ordinary app, open its system print dialog, select **HP Color LaserJet Enterprise 5700**, and print a one-page document. The dashboard/API records each user's job, status, filename, and time. **Submitted** means HP accepted the PDF print job over IPP; confirm the paper actually printed at the device.
+From an ordinary app, open its system print dialog, select **HP Color LaserJet Enterprise 5700**, and print a one-page document. Open the client’s **Print Jobs** page to view recent jobs and reprint a retained job. **Printer Settings** sets the defaults used when you open the system print dialog; you can still change settings for an individual print there. Job files are retained for up to 30 days for reprints. **Submitted** means HP accepted the PDF print job over IPP; confirm the paper actually printed at the device.
 
 For agency dashboard display, the separate agency app needs its own release with the connector in [`elevate-integration/`](elevate-integration/README.md) and the `PRINT_SERVER_API_URL` and `PRINT_SERVER_API_TOKEN` server environment variables. Print Server user login stays local and is not shared with agency authentication.
 

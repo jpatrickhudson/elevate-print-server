@@ -1,6 +1,6 @@
 # Mac client
 
-The universal app supports Apple silicon and Intel Macs running macOS 13 or later. It keeps a local IPP service available while signed in and adds **HP Color LaserJet Enterprise 5700** to the normal print dialog. macOS renders app documents to PDF before sending them to the queue.
+The universal app supports Apple silicon and Intel Macs running macOS 13 or later. Its Overview, Print Jobs, Printer Settings, and Account pages show queue status and recent jobs, allow reprinting retained jobs, and save starting printer values. It keeps a local IPP service available while signed in and adds **HP Color LaserJet Enterprise 5700** to the normal print dialog. macOS renders app documents to PDF before sending them to the queue; each job's settings can still be changed in that dialog.
 
 ## Install
 

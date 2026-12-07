@@ -5,9 +5,11 @@ namespace Elevate.PrintAgent;
 
 internal static class PdfPageScaler
 {
-    private const double PrintableMarginPoints = 18; // 0.25 inch on each edge.
+    // Reserve half an inch so printer hardware with larger unprintable regions
+    // cannot clip the page edge. The printer is also asked to fit the PDF.
+    private const double PrintableMarginPoints = 36;
 
-    public static void CreatePrintableCopy(string sourcePath, string destinationPath, string paperSize, string orientation)
+    public static PdfFitResult CreatePrintableCopy(string sourcePath, string destinationPath, string paperSize, string orientation)
     {
         var (pageWidth, pageHeight) = MediaSize(paperSize);
         if (orientation.Equals("landscape", StringComparison.OrdinalIgnoreCase))
@@ -17,6 +19,7 @@ internal static class PdfPageScaler
 
         using var form = XPdfForm.FromFile(sourcePath);
         using var output = new PdfDocument();
+        var smallestScale = 1d;
 
         for (var pageNumber = 1; pageNumber <= form.PageCount; pageNumber++)
         {
@@ -28,7 +31,8 @@ internal static class PdfPageScaler
 
             var availableWidth = pageWidth - PrintableMarginPoints * 2;
             var availableHeight = pageHeight - PrintableMarginPoints * 2;
-            var scale = Math.Min(availableWidth / sourceWidth, availableHeight / sourceHeight);
+            var scale = Math.Min(1d, Math.Min(availableWidth / sourceWidth, availableHeight / sourceHeight));
+            smallestScale = Math.Min(smallestScale, scale);
             var drawWidth = sourceWidth * scale;
             var drawHeight = sourceHeight * scale;
             var target = output.AddPage();
@@ -44,6 +48,7 @@ internal static class PdfPageScaler
         }
 
         output.Save(destinationPath);
+        return new PdfFitResult(form.PageCount, smallestScale, PrintableMarginPoints / 72d);
     }
 
     private static (double Width, double Height) MediaSize(string value) => value.ToLowerInvariant() switch
@@ -53,3 +58,5 @@ internal static class PdfPageScaler
         _ => (612, 792),
     };
 }
+
+internal sealed record PdfFitResult(int Pages, double SmallestScale, double MarginInches);

@@ -12,7 +12,7 @@ Custom, separately maintained printing software for the office HP Color LaserJet
 
 ## Current status
 
-The API, Mac client, Windows client, NUC agent, and agency dashboard connector are implemented as separate components. The Mac app builds on this development Mac. Windows binaries must be built on Windows, and the queues still need a real print test against the office NUC and printer before staff rollout. Staff choose the installed printer from the normal system print dialog. There is no web print portal and no Ubuntu distribution.
+The API, Mac client, Windows client, NUC agent, and agency dashboard connector are separate components. The native workstation apps include account access, print-job history, reprinting, and printer defaults. Staff still choose the installed queue from the normal system print dialog. Windows builds run in GitHub Actions; Mac builds run on macOS. A real office print test is still required before staff rollout. There is no web print portal and no Ubuntu distribution.
 
 The clients install a loopback-only IPP queue so the printer appears in each operating system's print dialog. Each client signs in with a local Print Server username and password. The NUC runs one self-contained Windows service that polls the cloud queue and sends PDFs directly to the HP printer.
 

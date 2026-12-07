@@ -1,6 +1,6 @@
 # Windows Print Client
 
-The Windows client is one per-user tray app. It signs in to the Print Server once, keeps its bearer session protected with Windows DPAPI, and adds the HP printer to the normal Windows print dialog using the inbox Microsoft IPP Class Driver. It sends PDF print data to the cloud queue; the NUC agent forwards that PDF directly to the HP printer over IPP.
+The Windows client is a one-per-user tray app with Overview, Print Jobs, Printer Settings, and Account pages. It signs in to the Print Server once, keeps its bearer session protected with Windows DPAPI, and adds the HP printer to the normal Windows print dialog using the inbox Microsoft IPP Class Driver. The jobs page shows recent jobs and queues reprints while the document is retained. Printer defaults can be changed in the app; each new print can still be adjusted in the normal system print dialog. The NUC agent forwards the resulting PDF directly to the HP printer over IPP.
 
 The app is designed for one signed-in Windows user per workstation. It must run in the user's session for the local queue to submit jobs. Install with an administrator account once, then sign in with the staff member's Print Server account. Do not expose the local IPP listener beyond the computer.
 

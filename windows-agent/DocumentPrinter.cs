@@ -19,7 +19,8 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, HttpClient 
         var scaledPath = Path.Combine(Path.GetTempPath(), $"elevate-print-{Guid.NewGuid():N}.pdf");
         try
         {
-            PdfPageScaler.CreatePrintableCopy(source, scaledPath, job.Options.PaperSize, job.Options.Orientation);
+            var fit = PdfPageScaler.CreatePrintableCopy(source, scaledPath, job.Options.PaperSize, job.Options.Orientation);
+            logger.LogInformation("Prepared {Filename}: {Pages} PDF page(s), fitted to {Paper} with a {Margin:F2}-inch border ({Scale:P1} scale); printer scaling is also set to fit", job.OriginalFilename, fit.Pages, job.Options.PaperSize, fit.MarginInches, fit.SmallestScale);
             var pdf = await File.ReadAllBytesAsync(scaledPath, cancellationToken);
             var requestId = Random.Shared.Next(1, int.MaxValue);
             using var content = new ByteArrayContent(BuildIppJob(printerUri, job, requestId, pdf));
@@ -56,6 +57,7 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, HttpClient 
         AddText(stream, 0x44, "print-color-mode", job.Options.Color == "grayscale" ? "monochrome" : "color");
         AddText(stream, 0x44, "media", MediaName(job.Options.PaperSize));
         AddInteger(stream, "orientation-requested", job.Options.Orientation == "landscape" ? 4 : 3, 0x23);
+        AddText(stream, 0x44, "print-scaling", "fit");
         AddText(stream, 0x44, "multiple-document-handling", job.Options.Collate ? "separate-documents-collated-copies" : "separate-documents-uncollated-copies");
         stream.WriteByte(0x03);
         stream.Write(document);

@@ -22,13 +22,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let password = NSSecureTextField()
     private let setupCode = NSSecureTextField()
     private let status = NSTextField(wrappingLabelWithString: "Sign in to add the office printer.")
+    private let jobTable = NSTableView()
+    private let paperSize = NSPopUpButton()
+    private let colorMode = NSPopUpButton()
+    private let duplexMode = NSPopUpButton()
+    private let orientationMode = NSPopUpButton()
+    private let defaultCopies = NSTextField(string: "1")
+    private var jobs: [PrintJobRecord] = []
     private var token: String?
     private var ippGateway: IppGateway?
     private var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 470, height: 350))
-        window = NSWindow(contentRect: content.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 1040, height: 700))
+        window = NSWindow(contentRect: content.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Elevate Print Server"
         window.center()
         window.contentView = content
@@ -37,11 +44,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         password.placeholderString = "Password"
         setupCode.placeholderString = "Account setup code"
 
-        let title = label("Elevate Print Server", size: 22, bold: true)
-        let instructions = label("Sign in once, then choose the HP 5700 from any app’s normal print dialog.", size: 13)
-        instructions.lineBreakMode = .byWordWrapping
-        instructions.maximumNumberOfLines = 2
-        status.maximumNumberOfLines = 3
         status.lineBreakMode = .byWordWrapping
         status.textColor = .secondaryLabelColor
 
@@ -50,23 +52,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let installButton = button("Add HP 5700 to this Mac", action: #selector(installTapped))
         installButton.isEnabled = false
 
-        let stack = NSStackView(views: [title, instructions, apiURL, name, email, password, setupCode, row(loginButton, registerButton), installButton, status])
-        stack.orientation = NSUserInterfaceLayoutOrientation.vertical
-        stack.alignment = NSLayoutConstraint.Attribute.leading
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        for field in [apiURL, name, email, password, setupCode] {
-            field.widthAnchor.constraint(equalToConstant: 430).isActive = true
-            field.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        }
-        installButton.widthAnchor.constraint(equalToConstant: 430).isActive = true
-        status.widthAnchor.constraint(equalToConstant: 430).isActive = true
-        content.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
-        ])
+        status.lineBreakMode = .byWordWrapping
+        status.textColor = .secondaryLabelColor
+        buildInterface(content: content, loginButton: loginButton, registerButton: registerButton, installButton: installButton)
         let startedInBackground = CommandLine.arguments.contains("--background")
         if !startedInBackground {
             window.makeKeyAndOrderFront(nil)
@@ -77,6 +65,94 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    private func buildInterface(content: NSView, loginButton: NSButton, registerButton: NSButton, installButton: NSButton) {
+        let tabs = NSTabView()
+        tabs.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(tabs)
+        NSLayoutConstraint.activate([
+            tabs.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            tabs.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            tabs.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            tabs.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+        ])
+
+        let overview = verticalStack([
+            label("Elevate Print", size: 26, bold: true),
+            label("Print from any app using its normal system print dialog. Jobs route to the office HP Color LaserJet Enterprise 5700.", size: 14),
+            status,
+            row(installButton, button("Refresh jobs", action: #selector(refreshJobsTapped))),
+            label("The printer stays available in the background and starts automatically when you sign in.", size: 12),
+        ], spacing: 18)
+        tabs.addTabViewItem(tab("Overview", overview))
+
+        let tableScroll = NSScrollView()
+        tableScroll.hasVerticalScroller = true
+        tableScroll.documentView = makeJobTable()
+        tableScroll.heightAnchor.constraint(equalToConstant: 520).isActive = true
+        let jobsPage = verticalStack([row(button("Refresh", action: #selector(refreshJobsTapped)), button("Reprint selected", action: #selector(reprintTapped))), tableScroll], spacing: 12)
+        tabs.addTabViewItem(tab("Print Jobs", jobsPage))
+
+        paperSize.addItems(withTitles: ["Letter", "Legal", "A4"])
+        colorMode.addItems(withTitles: ["Color", "Black & white"])
+        duplexMode.addItems(withTitles: ["Single-sided", "Two-sided · long edge", "Two-sided · short edge"])
+        orientationMode.addItems(withTitles: ["Portrait", "Landscape"])
+        defaultCopies.widthAnchor.constraint(equalToConstant: 80).isActive = true
+        let settings = verticalStack([
+            label("Printer defaults", size: 22, bold: true),
+            label("Choose the starting values shown in the Mac print dialog. You can still change these for each print.", size: 13),
+            labeled("Paper", paperSize), labeled("Orientation", orientationMode), labeled("Color", colorMode), labeled("Sides", duplexMode), labeled("Copies", defaultCopies),
+            button("Save printer defaults", action: #selector(savePrinterDefaultsTapped)),
+        ], spacing: 14)
+        tabs.addTabViewItem(tab("Printer Settings", settings))
+
+        let account = verticalStack([
+            label("Account and connection", size: 22, bold: true),
+            label("Sign in once. Use the setup code only when creating a new staff account.", size: 13),
+            labeled("Print Server address", apiURL), labeled("Name (account setup)", name), labeled("Email", email),
+            labeled("Password", password), labeled("Setup code (account setup)", setupCode), row(loginButton, registerButton),
+        ], spacing: 12)
+        tabs.addTabViewItem(tab("Account", account))
+        loadPrinterDefaults()
+    }
+
+    private func makeJobTable() -> NSView {
+        jobTable.frame = NSRect(x: 0, y: 0, width: 960, height: 520)
+        jobTable.rowHeight = 28
+        jobTable.usesAlternatingRowBackgroundColors = true
+        for (identifier, title, width) in [("filename", "Document", 330.0), ("status", "Status", 170.0), ("created", "Submitted", 180.0), ("options", "Print settings", 300.0)] {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
+            column.title = title; column.width = width; jobTable.addTableColumn(column)
+        }
+        jobTable.delegate = self; jobTable.dataSource = self
+        return jobTable
+    }
+
+    private func verticalStack(_ views: [NSView], spacing: CGFloat) -> NSStackView {
+        let stack = NSStackView(views: views); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = spacing
+        return stack
+    }
+
+    private func labeled(_ title: String, _ control: NSView) -> NSView {
+        let group = verticalStack([label(title, size: 12), control], spacing: 5)
+        if let field = control as? NSTextField { field.widthAnchor.constraint(equalToConstant: 430).isActive = true; field.heightAnchor.constraint(equalToConstant: 28).isActive = true }
+        if let popup = control as? NSPopUpButton { popup.widthAnchor.constraint(equalToConstant: 300).isActive = true }
+        return group
+    }
+
+    private func tab(_ title: String, _ view: NSView) -> NSTabViewItem {
+        let item = NSTabViewItem(identifier: title); item.label = title; item.view = view; return item
+    }
+
+    private func loadPrinterDefaults() {
+        let defaults = UserDefaults.standard
+        paperSize.selectItem(withTitle: defaults.string(forKey: "defaultPaper") ?? "Letter")
+        colorMode.selectItem(withTitle: defaults.string(forKey: "defaultColor") ?? "Color")
+        duplexMode.selectItem(withTitle: defaults.string(forKey: "defaultDuplex") ?? "Single-sided")
+        orientationMode.selectItem(withTitle: defaults.string(forKey: "defaultOrientation") ?? "Portrait")
+        let copies = defaults.integer(forKey: "defaultCopies")
+        defaultCopies.stringValue = String(copies > 0 ? copies : 1)
+    }
 
     @objc private func signInTapped() {
         Task { await signIn() }
@@ -97,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             saveSession()
             status.stringValue = "Signed in as \(result.user.name). Choose Add HP 5700 to finish setup."
             setInstallEnabled(true)
+            await refreshJobs()
         } catch { status.stringValue = error.localizedDescription }
     }
 
@@ -120,6 +197,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             throw ClientError(apiError?.error ?? "Could not sign in. Check the address and account details.")
         }
         return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    private func refreshJobs() async {
+        guard let token, let url = URL(string: apiURL.stringValue.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/api/print/jobs") else { return }
+        do {
+            var request = URLRequest(url: url)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw ClientError("Could not load recent print jobs.") }
+            jobs = try JSONDecoder().decode(JobList.self, from: data).jobs
+            jobTable.reloadData()
+        } catch { status.stringValue = error.localizedDescription }
+    }
+
+    @objc private func refreshJobsTapped() { Task { await refreshJobs() } }
+
+    @objc private func reprintTapped() {
+        let selected = jobTable.selectedRow
+        guard selected >= 0, selected < jobs.count, jobs[selected].canReprint else {
+            status.stringValue = "Select a job with an available reprint file."; return
+        }
+        Task {
+            do {
+                guard let token, let url = URL(string: apiURL.stringValue.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/api/print/jobs/\(jobs[selected].id)/reprint") else { throw ClientError("Sign in to reprint this job.") }
+                var request = URLRequest(url: url); request.httpMethod = "POST"
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONEncoder().encode(ReprintRequest(options: currentPrinterOptions()))
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, http.statusCode == 202 else {
+                    let apiError = try? JSONDecoder().decode(APIError.self, from: data)
+                    throw ClientError(apiError?.error ?? "Could not reprint this job.")
+                }
+                status.stringValue = "Reprint queued with your current printer defaults."
+                await refreshJobs()
+            } catch { status.stringValue = error.localizedDescription }
+        }
+    }
+
+    private func currentPrinterOptions() -> JobOptions {
+        JobOptions(copies: max(1, min(50, Int(defaultCopies.stringValue) ?? 1)),
+                   color: colorMode.titleOfSelectedItem == "Black & white" ? "grayscale" : "color",
+                   duplex: duplexMode.indexOfSelectedItem == 1 ? "long-edge" : (duplexMode.indexOfSelectedItem == 2 ? "short-edge" : "simplex"),
+                   paperSize: (paperSize.titleOfSelectedItem ?? "Letter").lowercased(), inputTray: "auto",
+                   orientation: orientationMode.titleOfSelectedItem?.lowercased() ?? "portrait", pageRange: "", collate: true)
+    }
+
+    @objc private func savePrinterDefaultsTapped() {
+        let options = currentPrinterOptions()
+        UserDefaults.standard.set(paperSize.titleOfSelectedItem, forKey: "defaultPaper")
+        UserDefaults.standard.set(colorMode.titleOfSelectedItem, forKey: "defaultColor")
+        UserDefaults.standard.set(duplexMode.titleOfSelectedItem, forKey: "defaultDuplex")
+        UserDefaults.standard.set(orientationMode.titleOfSelectedItem, forKey: "defaultOrientation")
+        UserDefaults.standard.set(options.copies, forKey: "defaultCopies")
+        let media = options.paperSize == "a4" ? "A4" : (options.paperSize == "legal" ? "Legal" : "Letter")
+        let sides = options.duplex == "long-edge" ? "two-sided-long-edge" : (options.duplex == "short-edge" ? "two-sided-short-edge" : "one-sided")
+        let color = options.color == "grayscale" ? "Gray" : "RGB"
+        let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/lpoptions")
+        let orientation = options.orientation == "landscape" ? "4" : "3"
+        process.arguments = ["-p", "HP_Color_LaserJet_Enterprise_5700", "-o", "media=\(media)", "-o", "orientation-requested=\(orientation)", "-o", "sides=\(sides)", "-o", "ColorModel=\(color)", "-o", "copies=\(options.copies)"]
+        do {
+            try process.run(); process.waitUntilExit()
+            guard process.terminationStatus == 0 else { throw ClientError("Add the printer before saving its defaults.") }
+            status.stringValue = "Defaults saved. They will start each print dialog, and can still be changed per job."
+        } catch { status.stringValue = error.localizedDescription }
     }
 
     private func installQueue() {
@@ -213,7 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         token = saved.token
         apiURL.stringValue = saved.apiUrl
         if Bundle.main.resourceURL != nil {
-            do { try startPrinterService(); status.stringValue = "Signed in. The HP queue is ready in your print dialogs." }
+            do { try startPrinterService(); status.stringValue = "Signed in. The HP queue is ready in your print dialogs."; Task { await refreshJobs() } }
             catch { status.stringValue = "Sign in is saved, but the local print service could not start." }
         }
         setInstallEnabled(true)
@@ -245,9 +387,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func appleScriptQuote(_ value: String) -> String { "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
 }
 
+extension AppDelegate: NSTableViewDataSource, NSTableViewDelegate {
+    func numberOfRows(in tableView: NSTableView) -> Int { jobs.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard row < jobs.count, let identifier = tableColumn?.identifier.rawValue else { return nil }
+        let job = jobs[row]
+        let value: String
+        switch identifier {
+        case "filename": value = job.filename
+        case "status": value = job.status.capitalized + (job.errorMessage.map { " · \($0)" } ?? "")
+        case "created": value = Date(timeIntervalSince1970: Double(job.createdAt) / 1000).formatted(date: .abbreviated, time: .shortened)
+        default: value = job.optionsSummary
+        }
+        let cell = NSTextField(labelWithString: value)
+        cell.lineBreakMode = .byTruncatingTail
+        return cell
+    }
+}
+
 struct LoginResponse: Decodable { let token: String; let user: PrintUser }
 struct SavedSession: Decodable { let apiUrl: String; let token: String }
 struct RegisterResponse: Decodable { let ok: Bool }
 struct PrintUser: Decodable { let id: String; let email: String; let name: String }
 struct APIError: Decodable { let error: String }
 struct ClientError: LocalizedError { let message: String; init(_ message: String) { self.message = message }; var errorDescription: String? { message } }
+struct JobList: Decodable { let jobs: [PrintJobRecord] }
+struct PrintJobRecord: Decodable {
+    let id: String
+    let filename: String
+    let status: String
+    let errorMessage: String?
+    let optionsJson: String
+    let canReprint: Bool
+    let createdAt: Int64
+
+    var optionsSummary: String {
+        guard let data = optionsJson.data(using: .utf8), let options = try? JSONDecoder().decode(JobOptions.self, from: data) else { return "" }
+        return "\(options.paperSize.uppercased()) · \(options.color == "grayscale" ? "B&W" : "Color") · \(options.duplex) · \(options.copies) copies"
+    }
+}
+struct ReprintRequest: Encodable { let options: JobOptions }
+struct JobOptions: Codable {
+    let copies: Int
+    let color: String
+    let duplex: String
+    let paperSize: String
+    let inputTray: String
+    let orientation: String
+    let pageRange: String
+    let collate: Bool
+}

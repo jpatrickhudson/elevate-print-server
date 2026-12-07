@@ -25,4 +25,4 @@ The installer prompts for the Worker token without echoing it, writes configurat
 
 The agent submits PDF directly using IPP 2.0 and sends copy count, color, duplex, paper size, and orientation with the job. The HP printer's own IPP response determines whether the job was accepted. A successful response still cannot guarantee that paper physically exited the printer.
 
-The agent deletes its local temporary file after each attempt. Failed cloud files are retained for troubleshooting for up to 24 hours; successful file objects are deleted by Elevate after printer acceptance.
+The agent deletes its local temporary file after each attempt. Cloud print files remain available for reprints for up to 30 days, after which scheduled cleanup removes them. For each job, the agent scales the PDF onto the selected paper with a half-inch safe margin and requests printer-side fit scaling; the Windows Application log records the applied scale and margin.

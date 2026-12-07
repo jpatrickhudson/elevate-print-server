@@ -107,10 +107,10 @@ app.post("/api/print/jobs", requireUser, async (context) => {
     customMetadata: { jobId: id, userId: context.get("user").id },
   });
   try {
-    await context.env.DB.prepare(
+  await context.env.DB.prepare(
       `INSERT INTO print_jobs (id, user_id, original_filename, mime_type, file_size, storage_key, options_json, status, file_expires_at, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'queued', ?8, ?9, ?9)`,
-    ).bind(id, context.get("user").id, filename, mimeType, file.size, storageKey, JSON.stringify(options), now + 24 * 60 * 60_000, now).run();
+  ).bind(id, context.get("user").id, filename, mimeType, file.size, storageKey, JSON.stringify(options), now + 30 * 86_400_000, now).run();
   } catch (error) {
     await context.env.PRINT_FILES.delete(storageKey);
     throw error;
@@ -121,10 +121,46 @@ app.post("/api/print/jobs", requireUser, async (context) => {
 
 app.get("/api/print/jobs", requireUser, async (context) => {
   const result = await context.env.DB.prepare(
-    `SELECT id, original_filename AS filename, mime_type AS mimeType, file_size AS fileSize, status, error_message AS errorMessage, created_at AS createdAt, completed_at AS completedAt
+    `SELECT id, original_filename AS filename, mime_type AS mimeType, file_size AS fileSize, status, error_message AS errorMessage,
+       options_json AS optionsJson, (storage_key IS NOT NULL AND file_expires_at > ?2) AS canReprint,
+       created_at AS createdAt, completed_at AS completedAt
      FROM print_jobs WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 50`,
-  ).bind(context.get("user").id).all();
-  return context.json({ jobs: result.results });
+  ).bind(context.get("user").id, Date.now()).all();
+  return context.json({ jobs: result.results.map((job) => ({ ...job, canReprint: Boolean(job.canReprint) })) });
+});
+
+app.post("/api/print/jobs/:id/reprint", requireUser, async (context) => {
+  const source = await context.env.DB.prepare(
+    `SELECT id, original_filename, mime_type, file_size, storage_key, options_json
+     FROM print_jobs WHERE id = ?1 AND user_id = ?2 AND file_expires_at > ?3`,
+  ).bind(context.req.param("id"), context.get("user").id, Date.now()).first<{
+    id: string; original_filename: string; mime_type: string; file_size: number; storage_key: string | null; options_json: string;
+  }>();
+  if (!source?.storage_key) return context.json({ error: "This print file has expired and can no longer be reprinted." }, 410);
+  const object = await context.env.PRINT_FILES.get(source.storage_key);
+  if (!object) return context.json({ error: "This print file is no longer available." }, 410);
+
+  const body = await context.req.json<{ options?: unknown }>().catch(() => null);
+  const options = body?.options === undefined ? JSON.parse(source.options_json) as PrintOptions : parseOptions(body.options);
+  if (!options) return context.json({ error: "Print settings are invalid." }, 400);
+  const id = crypto.randomUUID();
+  const storageKey = `jobs/${id}`;
+  const now = Date.now();
+  await context.env.PRINT_FILES.put(storageKey, object.body, {
+    httpMetadata: { contentType: source.mime_type },
+    customMetadata: { jobId: id, userId: context.get("user").id },
+  });
+  try {
+    await context.env.DB.prepare(
+      `INSERT INTO print_jobs (id, user_id, original_filename, mime_type, file_size, storage_key, options_json, status, file_expires_at, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'queued', ?8, ?9, ?9)`,
+    ).bind(id, context.get("user").id, source.original_filename, source.mime_type, source.file_size, storageKey, JSON.stringify(options), now + 30 * 86_400_000, now).run();
+  } catch (error) {
+    await context.env.PRINT_FILES.delete(storageKey);
+    throw error;
+  }
+  await addJobEvent(context.env.DB, id, "queued", `Reprint of ${source.id}`, now);
+  return context.json({ id, filename: source.original_filename, status: "queued", createdAt: now }, 202);
 });
 
 app.post("/api/print/agent/heartbeat", requireAgent, async (context) => {
@@ -177,9 +213,6 @@ app.post("/api/print/agent/jobs/:id/status", requireAgent, async (context) => {
   ).bind(body.status, typeof body.errorMessage === "string" ? body.errorMessage.slice(0, 500) : null, now, id).run();
   if (!update.meta.changes) return context.json({ error: "Job not found or no longer in progress." }, 404);
   await addJobEvent(context.env.DB, id, body.status, typeof body.errorMessage === "string" ? body.errorMessage.slice(0, 500) : null, now);
-  const job = await context.env.DB.prepare("SELECT storage_key FROM print_jobs WHERE id = ?1").bind(id).first<{ storage_key: string | null }>();
-  if (job?.storage_key) await context.env.PRINT_FILES.delete(job.storage_key);
-  await context.env.DB.prepare("UPDATE print_jobs SET storage_key = NULL WHERE id = ?1").bind(id).run();
   return context.json({ ok: true });
 });
 
@@ -251,10 +284,10 @@ function allowedMimeType(filename: string, contentType: string) {
   if (!extension || !types[extension]) return null;
   return types[extension] ?? contentType;
 }
-function parseOptions(value: FormDataEntryValue | null): PrintOptions | null {
-  if (typeof value !== "string") return null;
+function parseOptions(value: unknown): PrintOptions | null {
   try {
-    const item = JSON.parse(value) as Partial<PrintOptions>;
+    const item = (typeof value === "string" ? JSON.parse(value) : value) as Partial<PrintOptions> | null;
+    if (!item || typeof item !== "object") return null;
     if (!Number.isInteger(item.copies) || (item.copies ?? 0) < 1 || (item.copies ?? 51) > 50) return null;
     if (item.color !== "color" && item.color !== "grayscale") return null;
     if (item.duplex !== "simplex" && item.duplex !== "long-edge" && item.duplex !== "short-edge") return null;

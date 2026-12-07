@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Diagnostics;
 
 namespace Elevate.PrintClient;
 
@@ -14,6 +15,11 @@ public sealed class MainForm : Form
     private readonly TextBox _setupCode = new() { PlaceholderText = "Account setup code", UseSystemPasswordChar = true };
     private readonly Label _status = new() { AutoSize = true, Text = "Sign in once to add the printer." };
     private readonly Button _install = new() { Text = "Add HP 5700 to this PC", Enabled = false, AutoSize = true };
+    private readonly DataGridView _jobs = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false };
+    private readonly ComboBox _paper = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
+    private readonly ComboBox _color = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
+    private readonly ComboBox _duplex = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
+    private readonly NumericUpDown _copies = new() { Minimum = 1, Maximum = 50, Value = 1, Width = 100 };
     private readonly NotifyIcon _tray = new() { Text = "Elevate Print Client", Visible = true, Icon = SystemIcons.Application };
     private readonly PrintGatewayHost _gateway = new();
     private string? _token;
@@ -21,31 +27,47 @@ public sealed class MainForm : Form
     public MainForm()
     {
         Text = "Elevate Print Server";
-        Width = 500;
-        Height = 350;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
+        Width = 1050;
+        Height = 720;
+        MinimumSize = new Size(900, 600);
         StartPosition = FormStartPosition.CenterScreen;
-        var layout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(20), AutoScroll = true };
-        layout.Controls.Add(new Label { Text = "Elevate Print Server", Font = new Font(Font, FontStyle.Bold), AutoSize = true });
-        layout.Controls.Add(new Label { Text = "Sign in once. Your printer will then appear in the normal print dialog in your apps.", Width = 430, Height = 38 });
-        AddField(layout, "Print Server address", _apiUrl);
-        AddField(layout, "Name (account creation only)", _name);
-        AddField(layout, "Email", _email);
-        AddField(layout, "Password", _password);
-        AddField(layout, "Setup code (account creation only)", _setupCode);
+        _paper.Items.AddRange(["Letter", "Legal", "A4"]); _paper.SelectedIndex = 0;
+        _color.Items.AddRange(["Color", "Black & white"]); _color.SelectedIndex = 0;
+        _duplex.Items.AddRange(["Single-sided", "Two-sided · long edge", "Two-sided · short edge"]); _duplex.SelectedIndex = 0;
+        _jobs.Columns.Add("filename", "Document"); _jobs.Columns.Add("status", "Status"); _jobs.Columns.Add("created", "Submitted"); _jobs.Columns.Add("options", "Print settings");
+        var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(16, 6) };
+        var overview = NewPage();
+        overview.Controls.Add(new Label { Text = "Elevate Print", Font = new Font(Font.FontFamily, 22, FontStyle.Bold), AutoSize = true });
+        overview.Controls.Add(new Label { Text = "Print from any app using its normal system print dialog. Jobs route to the office HP Color LaserJet Enterprise 5700.", Width = 800, Height = 48 });
+        overview.Controls.Add(_status);
+        overview.Controls.Add(_install);
+        var account = NewPage();
+        AddField(account, "Print Server address", _apiUrl); AddField(account, "Name (account setup)", _name); AddField(account, "Email", _email); AddField(account, "Password", _password); AddField(account, "Setup code (account setup)", _setupCode);
         var buttons = new FlowLayoutPanel { AutoSize = true };
         var signIn = new Button { Text = "Sign in", AutoSize = true };
         var register = new Button { Text = "Create account", AutoSize = true };
         signIn.Click += async (_, _) => await SignInAsync();
         register.Click += async (_, _) => await RegisterAsync();
         _install.Click += (_, _) => InstallPrinter();
-        buttons.Controls.Add(signIn); buttons.Controls.Add(register); buttons.Controls.Add(_install);
-        layout.Controls.Add(buttons);
-        layout.Controls.Add(_status);
-        Controls.Add(layout);
+        signIn.Click += async (_, _) => await SignInAsync(); register.Click += async (_, _) => await RegisterAsync();
+        buttons.Controls.Add(signIn); buttons.Controls.Add(register); account.Controls.Add(buttons);
+        var jobsPage = NewPage();
+        var jobActions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        var refresh = new Button { Text = "Refresh", AutoSize = true }; refresh.Click += async (_, _) => await RefreshJobsAsync();
+        var reprint = new Button { Text = "Reprint selected", AutoSize = true }; reprint.Click += async (_, _) => await ReprintSelectedAsync();
+        jobActions.Controls.Add(refresh); jobActions.Controls.Add(reprint); jobsPage.Controls.Add(_jobs); jobsPage.Controls.Add(jobActions);
+        var settings = NewPage();
+        settings.Controls.Add(new Label { Text = "Printer defaults", Font = new Font(Font, FontStyle.Bold), AutoSize = true });
+        settings.Controls.Add(new Label { Text = "These become the starting values in the Windows print dialog. You can still change them for each print. Saving asks Windows to update the printer defaults.", Width = 800, Height = 44 });
+        AddField(settings, "Paper", _paper); AddField(settings, "Color", _color); AddField(settings, "Sides", _duplex); AddField(settings, "Copies", _copies);
+        var saveDefaults = new Button { Text = "Save printer defaults", AutoSize = true }; saveDefaults.Click += (_, _) => SavePrinterDefaults(); settings.Controls.Add(saveDefaults);
+        tabs.TabPages.Add(new TabPage("Overview") { Controls = { overview } });
+        tabs.TabPages.Add(new TabPage("Print Jobs") { Controls = { jobsPage } });
+        tabs.TabPages.Add(new TabPage("Printer Settings") { Controls = { settings } });
+        tabs.TabPages.Add(new TabPage("Account") { Controls = { account } });
+        Controls.Add(tabs);
         _tray.DoubleClick += (_, _) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
-        Load += (_, _) => TryResumeSession();
+        Load += (_, _) => { LoadPrinterDefaults(); TryResumeSession(); };
         FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); _tray.BalloonTipTitle = "Elevate Print Client"; _tray.BalloonTipText = "Print queue stays available in the system print dialog."; _tray.ShowBalloonTip(2000); } };
     }
 
@@ -58,6 +80,14 @@ public sealed class MainForm : Form
         parent.Controls.Add(group);
     }
 
+    private static void AddField(Control parent, string label, Control field)
+    {
+        var group = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Margin = new Padding(0, 8, 20, 8) };
+        group.Controls.Add(new Label { Text = label, AutoSize = true }); group.Controls.Add(field); parent.Controls.Add(group);
+    }
+
+    private static FlowLayoutPanel NewPage() => new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(22), AutoScroll = true };
+
     private async Task SignInAsync()
     {
         SetBusy(true);
@@ -68,6 +98,7 @@ public sealed class MainForm : Form
             SaveToken(result.Token);
             _install.Enabled = true;
             _status.Text = $"Signed in as {result.User.Name}. Choose Add HP 5700 to install the system printer queue.";
+            await RefreshJobsAsync();
         }
         catch (Exception ex) { _status.Text = ex.Message; }
         finally { SetBusy(false); }
@@ -99,6 +130,79 @@ public sealed class MainForm : Form
         return JsonSerializer.Deserialize<T>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? throw new InvalidOperationException("The server returned an invalid response.");
     }
 
+    private async Task RefreshJobsAsync()
+    {
+        if (_token is null) return;
+        try
+        {
+            using var client = new HttpClient();
+            client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
+            var result = await client.GetFromJsonAsync<JobList>(_apiUrl.Text.TrimEnd('/') + "/api/print/jobs", new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            _jobs.Rows.Clear();
+            foreach (var job in result?.Jobs ?? [])
+            {
+                var options = JsonSerializer.Deserialize<PrintOptions>(job.OptionsJson, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var summary = options is null ? "" : $"{options.PaperSize.ToUpperInvariant()} · {options.Color} · {options.Duplex} · {options.Copies} copies";
+                var row = _jobs.Rows[_jobs.Rows.Add(job.Filename, job.Status, DateTimeOffset.FromUnixTimeMilliseconds(job.CreatedAt).LocalDateTime.ToString("g"), summary)];
+                row.Tag = job;
+                if (!job.CanReprint) row.DefaultCellStyle.ForeColor = SystemColors.GrayText;
+            }
+        }
+        catch (Exception ex) { _status.Text = ex.Message; }
+    }
+
+    private async Task ReprintSelectedAsync()
+    {
+        if (_token is null || _jobs.CurrentRow?.Tag is not PrintJobRecord job) { _status.Text = "Select a print job first."; return; }
+        if (!job.CanReprint) { _status.Text = "This job's reprint file has expired."; return; }
+        var options = new PrintOptions((int)_copies.Value, _color.SelectedIndex == 1 ? "grayscale" : "color", _duplex.SelectedIndex == 1 ? "long-edge" : (_duplex.SelectedIndex == 2 ? "short-edge" : "simplex"), _paper.SelectedItem?.ToString()?.ToLowerInvariant() ?? "letter", "auto", "portrait", "", true);
+        try
+        {
+            await ApiPostAsync<QueuedJob>($"/api/print/jobs/{job.Id}/reprint", new { options });
+            _status.Text = "Reprint queued with the current printer settings.";
+            await RefreshJobsAsync();
+        }
+        catch (Exception ex) { _status.Text = ex.Message; }
+    }
+
+    private void LoadPrinterDefaults()
+    {
+        try
+        {
+            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ElevatePrintClient", "preferences.json");
+            if (!File.Exists(path)) return;
+            var preferences = JsonSerializer.Deserialize<PrinterPreferences>(File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            if (preferences is null) return;
+            _paper.SelectedItem = preferences.PaperSize; _color.SelectedIndex = preferences.Color == "grayscale" ? 1 : 0;
+            _duplex.SelectedIndex = preferences.Duplex == "long-edge" ? 1 : (preferences.Duplex == "short-edge" ? 2 : 0);
+            _copies.Value = Math.Clamp(preferences.Copies, 1, 50);
+        }
+        catch { }
+    }
+
+    private void SavePrinterDefaults()
+    {
+        var paper = _paper.SelectedItem?.ToString() ?? "Letter";
+        var color = _color.SelectedIndex == 1 ? "grayscale" : "color";
+        var duplex = _duplex.SelectedIndex == 1 ? "long-edge" : (_duplex.SelectedIndex == 2 ? "short-edge" : "simplex");
+        var preferences = new PrinterPreferences(paper, color, duplex, (int)_copies.Value);
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ElevatePrintClient");
+        Directory.CreateDirectory(directory); File.WriteAllText(Path.Combine(directory, "preferences.json"), JsonSerializer.Serialize(preferences, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var duplexSetting = duplex == "long-edge" ? "TwoSidedLongEdge" : (duplex == "short-edge" ? "TwoSidedShortEdge" : "OneSided");
+        var colorSetting = color == "color" ? "$true" : "$false";
+        var command = $"Set-PrintConfiguration -PrinterName 'HP Color LaserJet Enterprise 5700' -PaperSize '{paper}' -Color {colorSetting} -DuplexingMode '{duplexSetting}'";
+        try
+        {
+            var start = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+            start.ArgumentList.Add("-NoProfile"); start.ArgumentList.Add("-ExecutionPolicy"); start.ArgumentList.Add("Bypass"); start.ArgumentList.Add("-Command"); start.ArgumentList.Add(command);
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not open Windows printer settings.");
+            process.WaitForExit();
+            if (process.ExitCode != 0) throw new InvalidOperationException("Windows could not update printer defaults. The saved settings are still used when you reprint from this app.");
+            _status.Text = "Defaults saved for the Windows print dialog and reprints.";
+        }
+        catch (Exception ex) { _status.Text = ex.Message; }
+    }
+
     private void InstallPrinter()
     {
         if (_token is null) return;
@@ -122,7 +226,7 @@ public sealed class MainForm : Form
         try
         {
             _token = LoadToken();
-            if (_token is not null) { StartGateway(); _install.Enabled = true; _status.Text = "Signed in. Printer queue is ready."; }
+            if (_token is not null) { StartGateway(); _install.Enabled = true; _status.Text = "Signed in. Printer queue is ready."; _ = RefreshJobsAsync(); }
         }
         catch { _status.Text = "Sign in to enable printing."; }
     }
@@ -145,4 +249,9 @@ public sealed class MainForm : Form
     private sealed record LoginResponse(string Token, PrintUser User);
     private sealed record RegisterResponse(bool Ok);
     private sealed record PrintUser(string Id, string Email, string Name);
+    private sealed record JobList(List<PrintJobRecord> Jobs);
+    private sealed record PrintJobRecord(string Id, string Filename, string Status, string? ErrorMessage, string OptionsJson, bool CanReprint, long CreatedAt);
+    private sealed record PrintOptions(int Copies, string Color, string Duplex, string PaperSize, string InputTray, string Orientation, string PageRange, bool Collate);
+    private sealed record PrinterPreferences(string PaperSize, string Color, string Duplex, int Copies);
+    private sealed record QueuedJob(string Id, string Filename, string Status, long CreatedAt);
 }
