@@ -39,7 +39,7 @@ public sealed class DocumentPrinter(
         if (ippStatus == 0x0400)
         {
             logger.LogWarning(
-                "Printer rejected the full IPP 1.1 request for job {JobId}; retrying native PDF with IPP 2.0 and printer defaults",
+                "Printer rejected the full IPP 2.0 settings request for job {JobId}; retrying native PDF with printer defaults",
                 job.Id);
             result = await SendPrintJobAsync(endpoint, printerUri, job, pdf, 2, 0, false, 2, cancellationToken);
             EnsureHttpSuccess(result);
@@ -183,7 +183,7 @@ public sealed class DocumentPrinter(
             return BinaryPrimitives.ReadInt32BigEndian(value).ToString();
         if (tag == 0x22 && value.Length == 1)
             return value[0] == 0 ? "false" : "true";
-        if (tag is 0x33 or 0x34 && value.Length == 8)
+        if ((tag == 0x33 || tag == 0x34) && value.Length == 8)
             return $"{BinaryPrimitives.ReadInt32BigEndian(value)}-{BinaryPrimitives.ReadInt32BigEndian(value.AsSpan(4))}";
         return Encoding.UTF8.GetString(value).Trim('\0', ' ', '\r', '\n');
     }
