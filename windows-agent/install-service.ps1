@@ -12,6 +12,13 @@ $dataDirectory = Join-Path $env:ProgramData "ElevatePrintAgent"
 
 if (-not (Test-Path $PublishDirectory)) { throw "Publish directory not found: $PublishDirectory" }
 New-Item -ItemType Directory -Force -Path $installDirectory | Out-Null
+
+# Stop the existing service before replacing its executable, which Windows locks while running.
+if (Get-Service $serviceName -ErrorAction SilentlyContinue) {
+  Stop-Service $serviceName -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 2
+}
+
 Copy-Item -Path (Join-Path $PublishDirectory "*") -Destination $installDirectory -Recurse -Force
 
 if (-not $ApiUrl.StartsWith("https://", [StringComparison]::OrdinalIgnoreCase)) { throw "ApiUrl must use HTTPS." }
@@ -38,7 +45,6 @@ finally {
 }
 
 if (Get-Service $serviceName -ErrorAction SilentlyContinue) {
-  Stop-Service $serviceName -Force -ErrorAction SilentlyContinue
   sc.exe delete $serviceName | Out-Null
   Start-Sleep -Seconds 2
 }

@@ -39,6 +39,7 @@ public sealed class DocumentPrinter(ILogger<DocumentPrinter> logger, AgentConfig
             }
 
             var pageIndex = pages[pagePosition++];
+            pdf.Position = 0;
             using var bitmap = Conversion.ToImage(pdf, leaveOpen: true, page: pageIndex,
                 options: new RenderOptions(Dpi: RenderDpi, WithAnnotations: true, WithFormFill: true));
             using var image = ToBitmap(bitmap);
