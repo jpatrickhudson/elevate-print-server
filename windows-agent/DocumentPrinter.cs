@@ -5,8 +5,7 @@ using System.Text;
 namespace Elevate.PrintAgent;
 
 /// <summary>
-/// Sends the original PDF to the printer using its native IPP interface. This avoids
-/// rasterizing PDF pages and avoids the Windows print driver's page-layout conversion.
+/// Sends the PDF at its original physical dimensions using the printer's native IPP interface.
 /// </summary>
 public sealed class DocumentPrinter(
     ILogger<DocumentPrinter> logger,
@@ -25,7 +24,7 @@ public sealed class DocumentPrinter(
             throw new InvalidOperationException("The print job contains an empty PDF.");
 
         logger.LogInformation(
-            "Sending original PDF {Filename} ({Bytes} bytes) to printer at {PrinterUri} using native IPP",
+            "Sending original-size PDF {Filename} ({Bytes} bytes) to printer at {PrinterUri} using native IPP",
             job.OriginalFilename, pdf.Length, configuration.PrinterUri);
 
         var result = await SendPrintJobAsync(endpoint, printerUri, job, pdf, 2, 0, true, 1, cancellationToken);
@@ -221,10 +220,9 @@ public sealed class DocumentPrinter(
         WriteTextAttribute(stream, 0x49, "document-format", "application/pdf");
 
         stream.WriteByte(0x02); // job-attributes-tag
-        // Fit the entire PDF page inside the printer's printable area. This HP
-        // supports the standardized "fit" mode; without it, full-bleed artwork
-        // is clipped when the original-size PDF reaches the printer.
-        WriteKeywordAttribute(stream, "print-scaling", "fit");
+        // Preserve physical dimensions from the source PDF; do not let the printer
+        // shrink the page to its imageable area. This is required for accurate scale.
+        WriteKeywordAttribute(stream, "print-scaling", "none");
 
         if (includePrintOptions)
         {
