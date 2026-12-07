@@ -60,7 +60,7 @@ public sealed class PrintGatewayHost : IDisposable
             IppResponse reply;
             if (request.Operation == IppRequest.GetPrinterAttributes)
             {
-                reply = IppResponse.PrinterAttributes(request.RequestId);
+                reply = IppResponse.PrinterAttributes(request);
             }
             else if (request.Operation is IppRequest.PrintJob or IppRequest.ValidateJob)
             {
