@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let setupCode = NSSecureTextField()
     private let status = NSTextField(wrappingLabelWithString: "Sign in to add the office printer.")
     private let jobTable = NSTableView()
+    private let selectedJobDetails = NSTextField(wrappingLabelWithString: "Select a job to see its printer response.")
     private let paperSize = NSPopUpButton()
     private let colorMode = NSPopUpButton()
     private let duplexMode = NSPopUpButton()
@@ -88,9 +89,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let tableScroll = NSScrollView()
         tableScroll.hasVerticalScroller = true
+        tableScroll.hasHorizontalScroller = false
         tableScroll.documentView = makeJobTable()
-        tableScroll.heightAnchor.constraint(equalToConstant: 520).isActive = true
-        let jobsPage = verticalStack([row(button("Refresh", action: #selector(refreshJobsTapped)), button("Reprint selected", action: #selector(reprintTapped))), tableScroll], spacing: 12)
+        tableScroll.widthAnchor.constraint(equalToConstant: 960).isActive = true
+        tableScroll.heightAnchor.constraint(equalToConstant: 440).isActive = true
+        selectedJobDetails.lineBreakMode = .byWordWrapping
+        selectedJobDetails.textColor = .secondaryLabelColor
+        selectedJobDetails.widthAnchor.constraint(equalToConstant: 960).isActive = true
+        let jobsPage = verticalStack([
+            row(button("Refresh", action: #selector(refreshJobsTapped)), button("Reprint selected", action: #selector(reprintTapped))),
+            tableScroll,
+            selectedJobDetails,
+        ], spacing: 12)
+        jobsPage.alignment = .width
+        jobsPage.widthAnchor.constraint(equalToConstant: 960).isActive = true
         tabs.addTabViewItem(tab("Print Jobs", jobsPage))
 
         paperSize.addItems(withTitles: ["Letter", "Legal", "A4"])
@@ -118,9 +130,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeJobTable() -> NSView {
         jobTable.frame = NSRect(x: 0, y: 0, width: 960, height: 520)
-        jobTable.rowHeight = 28
+        jobTable.rowHeight = 32
         jobTable.usesAlternatingRowBackgroundColors = true
-        for (identifier, title, width) in [("filename", "Document", 330.0), ("status", "Status", 170.0), ("created", "Submitted", 180.0), ("options", "Print settings", 300.0)] {
+        for (identifier, title, width) in [("filename", "Document", 250.0), ("status", "Status", 240.0), ("created", "Submitted", 170.0), ("options", "Print settings", 270.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
             column.title = title; column.width = width; jobTable.addTableColumn(column)
         }
@@ -208,7 +220,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw ClientError("Could not load recent print jobs.") }
             jobs = try JSONDecoder().decode(JobList.self, from: data).jobs
             jobTable.reloadData()
+            if jobs.isEmpty {
+                selectedJobDetails.stringValue = "No print jobs have reached the server yet."
+            } else if jobTable.selectedRow >= 0 && jobTable.selectedRow < jobs.count {
+                showJobDetails(jobs[jobTable.selectedRow])
+            } else {
+                jobTable.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+                showJobDetails(jobs[0])
+            }
         } catch { status.stringValue = error.localizedDescription }
+    }
+
+    private func showJobDetails(_ job: PrintJobRecord) {
+        let submitted = Date(timeIntervalSince1970: Double(job.createdAt) / 1000).formatted(date: .abbreviated, time: .shortened)
+        var lines = ["\(job.status.capitalized) · Submitted \(submitted)"]
+        if !job.optionsSummary.isEmpty { lines.append(job.optionsSummary) }
+        if let error = job.errorMessage, !error.isEmpty { lines.append(error) }
+        selectedJobDetails.stringValue = lines.joined(separator: "\n")
     }
 
     @objc private func refreshJobsTapped() { Task { await refreshJobs() } }
@@ -390,18 +418,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int { jobs.count }
 
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        guard jobTable.selectedRow >= 0, jobTable.selectedRow < jobs.count else { return }
+        showJobDetails(jobs[jobTable.selectedRow])
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard row < jobs.count, let identifier = tableColumn?.identifier.rawValue else { return nil }
         let job = jobs[row]
         let value: String
         switch identifier {
         case "filename": value = job.filename
-        case "status": value = job.status.capitalized + (job.errorMessage.map { " · \($0)" } ?? "")
+        case "status": value = job.status.capitalized
         case "created": value = Date(timeIntervalSince1970: Double(job.createdAt) / 1000).formatted(date: .abbreviated, time: .shortened)
         default: value = job.optionsSummary
         }
         let cell = NSTextField(labelWithString: value)
         cell.lineBreakMode = .byTruncatingTail
+        if identifier == "status" {
+            cell.textColor = job.status == "failed" ? .systemRed : (job.status == "submitted" ? .systemGreen : .secondaryLabelColor)
+            cell.toolTip = job.errorMessage
+        }
         return cell
     }
 }
@@ -427,6 +464,7 @@ struct PrintJobRecord: Decodable {
         return "\(options.paperSize.uppercased()) · \(options.color == "grayscale" ? "B&W" : "Color") · \(options.duplex) · \(options.copies) copies"
     }
 }
+
 struct ReprintRequest: Encodable { let options: JobOptions }
 struct JobOptions: Codable {
     let copies: Int
